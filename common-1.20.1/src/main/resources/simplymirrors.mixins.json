@@ -9,6 +9,7 @@
     "LevelRendererMixin",
     "IrisDepthTargetMixin",
     "ReflectionCullingMixin",
+    "ReflectionFrustumMixin",
     "IrisFullscreenMixin",
     "IrisTransformMixin",
     "IrisUniformMixin",
