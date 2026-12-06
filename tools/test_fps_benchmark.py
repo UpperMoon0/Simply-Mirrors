@@ -4,6 +4,7 @@ No Minecraft, GPU, network or live processes are used in these tests.
 """
 import hashlib
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -94,6 +95,57 @@ class NativeLaunchPlanTests(unittest.TestCase):
             self.assertIn("-Dfabric.dli.config=" + str(run / "loom-launch.cfg"), launch["command"])
             self.assertIn(str(run / "forge-legacy-classpath.txt"), (run / "loom-launch.cfg").read_text())
             self.assertEqual({"MOD_CLASSES": "verified classes"}, launch["environment"])
+
+    def test_main_writes_both_receipts_before_starting_server(self):
+        class LaunchReached(Exception):
+            pass
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "gradlew.bat").touch()
+            jar = root / "attested-production.jar"
+            jar.write_bytes(b"production")
+            digest = hashlib.sha256(jar.read_bytes()).hexdigest()
+            run = root / "forge-1.20.1" / "run"
+            tag = "fps-entrypoint-regression"
+            calls = []
+
+            def prepare(base, checkout, module, work, evidence, env, role, stack):
+                calls.append((role, work.name, stack))
+                (work / "loom-classpath.args").write_bytes(role.encode())
+                return {"command": [str(root / "java.exe"), "-Xmx1024m" if role == "server" else "-Xmx2048m"],
+                        "environment": {"MOD_CLASSES": role}}
+
+            def start(command, *, cwd, env, **kwargs):
+                self.assertEqual(run / f"{tag}-server", cwd)
+                self.assertEqual([str(root / "java.exe"), "-Xmx1024m"], command)
+                self.assertEqual("server", env["MOD_CLASSES"])
+                self.assertEqual([("server", f"{tag}-server", "off"),
+                                  ("client", f"{tag}-client", "off")], calls)
+                receipt = json.loads((run / f"{tag}-evidence/binary-launch.json").read_text())
+                self.assertEqual({"server", "client"}, set(receipt))
+                for role, heap in (("server", "-Xmx1024m"), ("client", "-Xmx2048m")):
+                    self.assertEqual(f"{tag}-{role}", receipt[role]["workingDirectory"])
+                    self.assertEqual([heap], receipt[role]["heap"])
+                    self.assertEqual(hashlib.sha256(role.encode()).hexdigest(),
+                                     receipt[role]["classpathArgSha256"])
+                raise LaunchReached("server process boundary")
+
+            fake_os = SimpleNamespace(name="nt", environ=dict(os.environ, CI_GRAPHICS_AGENT="1"),
+                                      pathsep=os.pathsep)
+            argv = ["fps_benchmark.py", "--run-name", tag, "--shader-cache", temp,
+                    "--without-shaders", "--input-mod-jar", str(jar), "--input-mod-sha256", digest]
+            with (patch.object(fps_benchmark, "ROOT", root),
+                  patch.object(fps_benchmark, "os", fake_os),
+                  patch("sys.argv", argv),
+                  patch.object(fps_benchmark, "free_port", side_effect=[25565, 25575]),
+                  patch.object(fps_benchmark, "prepare_binary_launch", side_effect=prepare),
+                  patch.object(fps_benchmark, "cleanup_owned_gradle_servers"),
+                  patch.object(fps_benchmark, "system_gpu"),
+                  patch.object(fps_benchmark.subprocess, "CREATE_NO_WINDOW", 0, create=True),
+                  patch.object(fps_benchmark.subprocess, "Popen", side_effect=start),
+                  self.assertRaisesRegex(LaunchReached, "server process boundary")):
+                fps_benchmark.main()
 
     def test_rejects_ambient_environment_in_exported_plan(self):
         with tempfile.TemporaryDirectory() as temp:
