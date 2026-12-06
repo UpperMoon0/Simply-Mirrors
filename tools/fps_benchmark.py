@@ -378,7 +378,7 @@ def main():
             client_plan = prepare_binary_launch(base, root, module, client, evidence, env, "client", shader_stack)
             cleanup_owned_gradle_servers(root, args.run_name)
             recorded = {}
-            for role, plan, directory in (("server", server_plan, server), ("client", client_plan, client)):
+            for role, plan, directory in (("server", server_plan, server_dir), ("client", client_plan, client)):
                 recorded[role] = {
                     "launcher": Path(plan["command"][0]).name,
                     "heap": [arg for arg in plan["command"] if arg.startswith("-Xmx")],
