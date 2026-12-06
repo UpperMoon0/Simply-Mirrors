@@ -55,3 +55,29 @@ A single A/B/C run is exploratory. Use --rounds 3 or more for repeated,
 alternating trial comparisons; preserve per-round variation and inspect the
 captured reflections. Hardware driver data must not be conflated with llvmpipe CI
 compositor timings. The script cleans up only its own launched client and server.
+
+## Production-binary release witness
+
+The protected native Windows graphics worker can run a serial paired comparison
+against the actual GitHub v0.1.1 Forge 1.20.1 release JAR:
+
+    python tools/paired_release_benchmark.py --candidate-jar PATH --candidate-sha256 SHA256 --shader-cache PATH --java-home JDK21 --run-name fps-UNIQUE --output PATH
+
+Prefer a short 720p shader-only screening using `--screening` before submitting
+the full matrix. Only the exact Forge production JAR emitted by the protected
+candidate build is eligible for the candidate arm. The driver downloads the
+baseline using its pinned byte count and SHA-256. Both binaries are remapped by
+Loom for the identical probe runtime, not compiled from their source code.
+The test-only module uses a separate mixin refmap; runtime class-source evidence
+must identify the remapped input rather than a checkout class.
+
+The non-screening run exercises both viewport sizes with the exact pinned HIGH
+shader stack and with shaders off. It includes two independent mirror planes and
+a moving-camera scene with a server-tick-driven, disposable entity. Check the
+atomic paired receipt, individual summary files, raw frame intervals,
+framebuffer captures, process logs and GPU snapshots. JVM heap and whole-GPU
+memory observations are not estimates of process RSS or per-stage VRAM.
+A minimum 5% improvement in one shader-enabled mirror scene and the report's
+frame-time regression bounds are minimum performance checks, not a substitute
+for inspecting captures, validating all supported loaders and running protected
+release provenance checks. The coverage is not evidence for an untested GPU.

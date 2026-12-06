@@ -2,6 +2,8 @@
 
 No Minecraft, GPU, network or live processes are used in these tests.
 """
+import hashlib
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,6 +30,25 @@ class NativeGraphicsSecurityTests(unittest.TestCase):
                     ["gradlew"], Path.cwd(), Path("fake.log"), "fake-java")
 
 
+class BinaryInputTests(unittest.TestCase):
+    def test_accepts_exact_attested_input_and_rejects_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp, "simply-mirrors.jar")
+            path.write_bytes(b"input production mod")
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            self.assertEqual((path.resolve(), digest), fps_benchmark.binary_input(path, digest.upper()))
+            path.write_bytes(b"different bytes")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                fps_benchmark.binary_input(path, digest)
+
+    def test_rejects_source_jar_even_when_hash_matches(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp, "simply-mirrors-sources.jar")
+            path.write_bytes(b"source code")
+            with self.assertRaisesRegex(ValueError, "production JAR"):
+                fps_benchmark.binary_input(path, hashlib.sha256(path.read_bytes()).hexdigest())
+
+
 class FramePassCadenceTests(unittest.TestCase):
     def evidence(self, scene, passes):
         return {"scenario": scene, "samples": len(passes),
@@ -47,6 +68,12 @@ class FramePassCadenceTests(unittest.TestCase):
                             [1] * 17 + [2] + [1] * 22):
                 with self.assertRaisesRegex(AssertionError, "frame 17"):
                     fps_benchmark.validate_frame_pass_cadence(self.evidence(scene, corrupt))
+
+    def test_independent_planes_require_two_per_frame(self):
+        fps_benchmark.validate_frame_pass_cadence(self.evidence(14, [2] * 40))
+        with self.assertRaisesRegex(AssertionError, "expected 2"):
+            fps_benchmark.validate_frame_pass_cadence(self.evidence(14, [1] * 40))
+        fps_benchmark.validate_frame_pass_cadence(self.evidence(15, [1] * 40))
 
     def test_bad_samples_and_aggregate_cannot_pass(self):
         data = self.evidence(8, [1] * 40)

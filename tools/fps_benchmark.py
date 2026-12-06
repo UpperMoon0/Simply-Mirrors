@@ -22,6 +22,28 @@ from visual_smoke import Rcon, fixture, free_port, scene_file
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = [(7, "no-mirror"), (8, "one-mirror"), (9, "nine-coplanar-mirrors")]
+EXPANDED_CASES = CASES + [(4, "two-independent-planes"), (5, "moving-camera-and-entity")]
+PASSES = {7: 0, 8: 1, 9: 1, 4: 2, 5: 1}
+
+
+def prepare_actor_datapack(server_dir: Path) -> None:
+    # Deterministic server-tick motion; no per-frame remote requests or player data.
+    pack = server_dir / "fps-visual-world" / "datapacks" / "benchmark_actor"
+    pack.mkdir(parents=True)
+    (pack / "pack.mcmeta").write_text(json.dumps(
+        {"pack": {"pack_format": 15, "description": "Disposable mirror benchmark actor"}}))
+    tags = pack / "data" / "minecraft" / "tags" / "functions"
+    tags.mkdir(parents=True)
+    (tags / "tick.json").write_text(json.dumps({"values": ["mirror_bench:tick"]}))
+    funcs = pack / "data" / "mirror_bench" / "functions"
+    funcs.mkdir(parents=True)
+    (funcs / "tick.mcfunction").write_text(
+        "execute as @e[tag=mirror_bench_actor] run scoreboard players add @s mirr_bench 1\n"
+        "execute as @e[tag=mirror_bench_actor,scores={mirr_bench=..19}] at @s run tp @s ~0.075 ~ ~\n"
+        "execute as @e[tag=mirror_bench_actor,scores={mirr_bench=20..39}] at @s run tp @s ~-0.075 ~ ~\n"
+        "scoreboard players set @e[tag=mirror_bench_actor,scores={mirr_bench=39..}] mirr_bench -1\n",
+        encoding="utf-8",
+    )
 
 
 def start_private_graphics_client(command: list[str], work: Path, log_path: Path,
@@ -115,14 +137,15 @@ def wait_result(path: Path, client_process: subprocess.Popen, client_log: Path, 
 def validate_frame_pass_cadence(result):
     """Reject fast-but-missing reflection frames, including sparse dropouts."""
     scene = result["scenario"]
-    if scene % 10 not in (7, 8, 9):
+    if scene % 10 not in PASSES:
         raise AssertionError(f"Unexpected FPS scene {scene}")
     samples = result["samples"]
     intervals = result["frameIntervalsNs"]
     passes = result["passesPerFrame"]
-    if samples < 30 or len(intervals) != samples or len(passes) != samples:
+    if (samples < 30 or len(intervals) != samples or len(passes) != samples
+            or any(type(x) is not int or x <= 0 for x in intervals)):
         raise AssertionError(f"Malformed per-frame FPS evidence: {scene}")
-    expected = 0 if scene % 10 == 7 else 1
+    expected = PASSES[scene % 10]
     for i, count in enumerate(passes):
         if type(count) is not int or count != expected:
             raise AssertionError(
@@ -151,6 +174,16 @@ def system_gpu(evidence: Path, stage: str):
                                                 encoding="utf-8")
 
 
+def binary_input(path: Path, expected_hash: str) -> tuple[Path, str]:
+    path = path.resolve(strict=True)
+    if not path.is_file() or path.suffix.lower() != ".jar" or path.name.endswith("-sources.jar"):
+        raise ValueError("Input must be a production JAR")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest != expected_hash.lower():
+        raise ValueError(f"Input JAR SHA-256 mismatch: {path.name}, got {digest}")
+    return path, digest
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", choices=["forge-1.20.1"], default="forge-1.20.1")
@@ -162,7 +195,17 @@ def main():
     parser.add_argument("--rounds", type=int, default=1, help="1-5 alternating trial rounds")
     parser.add_argument("--profile-gpu", action="store_true", help="Enable asynchronous GPU timestamp stage profiling")
     parser.add_argument("--disable-coverage-scissor", action="store_true", help="Control run with coverage optimization disabled")
+    parser.add_argument("--input-mod-jar", type=Path, help="Use a production binary instead of checkout runtime sources")
+    parser.add_argument("--input-mod-sha256", help="Expected published/attested SHA-256 for the input JAR")
+    parser.add_argument("--expanded-scenes", action="store_true", help="Include independent planes and moving camera/actor")
+    parser.add_argument("--without-shaders", action="store_true", help="Probe the matching vanilla renderer fixture")
     args = parser.parse_args()
+    if bool(args.input_mod_jar) != bool(args.input_mod_sha256):
+        parser.error("Supply both --input-mod-jar and --input-mod-sha256")
+    cases = EXPANDED_CASES if args.expanded_scenes else CASES
+    input_jar = binary_input(args.input_mod_jar, args.input_mod_sha256) if args.input_mod_jar else None
+    if os.name != "nt" or os.environ.get("CI_GRAPHICS_AGENT") != "1":
+        parser.error("Require the restricted native Windows graphics agent before starting any process")
     if not 1 <= args.rounds <= 5:
         parser.error("--rounds must be in [1, 5]")
     if not (640 <= args.width <= 2560 and 360 <= args.height <= 1440):
@@ -183,14 +226,18 @@ def main():
     rcon = None
     success = False
     try:
-        _, pack = prepare(args.target, args.shader_cache.resolve())
-        install_pack(client, pack, loader="forge")
+        pack = None
+        if not args.without_shaders:
+            _, pack = prepare(args.target, args.shader_cache.resolve())
+            install_pack(client, pack, loader="forge")
         (client / "options.txt").write_text(
             "renderDistance:4\nmaxFps:260\nenableVsync:false\n"
             "pauseOnLostFocus:false\nfullscreen:false\n"
             "graphicsMode:0\n", encoding="utf-8")
         port = free_port()
         rcon_port = free_port()
+        if args.expanded_scenes:
+            prepare_actor_datapack(server_dir)
         (server_dir / "eula.txt").write_text("eula=true\n", encoding="utf-8")
         properties = {
             "server-ip": "127.0.0.1",
@@ -228,11 +275,13 @@ def main():
         ]
         gradle = str(root / "gradlew.bat")
         base = [gradle] + options
+        if input_jar is not None:
+            base.append("-PvisualInputJar=" + str(input_jar[0]))
         server_log = evidence / "server.log"
         client_log = evidence / "client.log"
         env = os.environ.copy()
         env["JAVA_HOME"] = args.java_home
-        env["GRADLE_USER_HOME"] = r"D:\DevCaches\.gradle"
+        env.setdefault("GRADLE_USER_HOME", r"D:\DevCaches\.gradle")
         env["PATH"] = str(Path(args.java_home) / "bin") + os.pathsep + env.get("PATH", "")
         with server_log.open("w", encoding="utf-8") as stream:
             server = subprocess.Popen(
@@ -264,12 +313,19 @@ def main():
                 command = command.replace("simply_mirrors:mirror[facing=north]",
                                           "white_concrete")
             require_command(rcon, command)
+        if args.expanded_scenes:
+            require_command(rcon, "scoreboard objectives add mirr_bench dummy")
         system_gpu(evidence, "before")
+        shader_stack = "off" if args.without_shaders else str(args.shader_cache.resolve())
+        jvm = ("-Dsimplymirrors.fpsBenchmark=true -Dsimplymirrors.fpsOffscreen=true"
+               + (" -Dsimplymirrors.fpsWithoutShaders=true" if args.without_shaders else "")
+               + (" -Dsimplymirrors.gpuProfile=true" if args.profile_gpu else "")
+               + (" -Dsimplymirrors.coverageScissor=false" if args.disable_coverage_scissor else ""))
         client_process = start_private_graphics_client(
-            base + ["-PmirrorsShaderStack=" + str(args.shader_cache.resolve()),
+            base + ["-PmirrorsShaderStack=" + shader_stack,
                     ":forge-1.20.1:runVisualClient"],
             root, client_log, args.java_home, args.profile_gpu,
-            not args.disable_coverage_scissor)
+            not args.disable_coverage_scissor, java_tool_options=jvm)
         print("FPS_STAGE client launched private-GPU PID=" + str(client_process.pid), flush=True)
         # RCON accepts the teleport only after an actual client has joined.
         joined = False
@@ -287,29 +343,46 @@ def main():
             raise TimeoutError("Minecraft graphical client did not join the local server")
         results = []
         for round_index in range(args.rounds):
-            order = CASES if round_index % 2 == 0 else list(reversed(CASES))
+            order = cases if round_index % 2 == 0 else list(reversed(cases))
             for kind, label in order:
-                number = round_index * 10 + kind
+                number = (round_index + int(args.expanded_scenes)) * 10 + kind
                 # Restore an equivalent white surface, then install this trial's mirror
                 # topology. The camera is constant and the shader never reloads.
                 for x in range(-1, 2):
                     for y in range(65, 68):
                         require_command(rcon, f"setblock {x} {y} 0 white_concrete")
+                if args.expanded_scenes:
+                    require_command(rcon, "setblock 1 66 -1 air")
+                    require_command(rcon, "kill @e[tag=mirror_bench_actor]")
+                if kind == 4:
+                    require_command(rcon, "setblock -1 66 0 simply_mirrors:mirror[facing=north]")
+                    require_command(rcon, "setblock 1 66 -1 simply_mirrors:mirror[facing=north]")
                 if kind == 8:
                     require_command(rcon, "setblock 0 66 0 simply_mirrors:mirror[facing=north]")
-                elif kind == 9:
+                elif kind in (5, 9):
                     for x in range(-1, 2):
                         for y in range(65, 68):
                             require_command(rcon, f"setblock {x} {y} 0 simply_mirrors:mirror[facing=north]")
+                if kind == 5:
+                    require_command(rcon, 'summon minecraft:armor_stand -1 65 -6 {Tags:["mirror_bench_actor"],NoGravity:1b,ShowArms:1b,Invulnerable:1b}')
+                    first = require_command(rcon, "data get entity @e[tag=mirror_bench_actor,limit=1] Pos")
+                    time.sleep(0.37)
+                    second = require_command(rcon, "data get entity @e[tag=mirror_bench_actor,limit=1] Pos")
+                    if first == second or "data:" not in first or "data:" not in second:
+                        raise RuntimeError("Fixture actor did not move under the installed tick function")
                 scene_file(client, number)
                 print(f"FPS_STAGE round={round_index} measuring {label}", flush=True)
                 result = wait_result(client / "fps-evidence" / f"scene-{number}.json",
                                      client_process, client_log, 240)
                 validate_frame_pass_cadence(result)
-                if not result["shaderActive"] or result["windowIconified"] or result["glError"] != 0:
+                if result["shaderActive"] is args.without_shaders or result["windowIconified"] or result["glError"] != 0:
                     raise RuntimeError("Invalid game/shader/GL measurement " + str(result))
+                if result["resolution"] != f"{args.width}x{args.height}":
+                    raise RuntimeError("Unexpected framebuffer dimensions: " + result["resolution"])
                 if "NVIDIA" not in result["glVendor"]:
                     raise RuntimeError("Hardware GPU not confirmed: " + result["glVendor"])
+                if input_jar is not None and input_jar[0].stem not in result["rendererSource"]:
+                    raise RuntimeError("Loaded MirrorRenderer did not originate from the remapped input JAR")
                 result["label"] = label
                 result["round"] = round_index
                 results.append(result)
@@ -329,10 +402,11 @@ def main():
         from visual_smoke import image_check
         checks = {}
         for round_index in range(args.rounds):
-            base_image = client / "fps-evidence" / f"scene-{round_index*10+7}.png"
-            one_image = client / "fps-evidence" / f"scene-{round_index*10+8}.png"
-            nine_image = client / "fps-evidence" / f"scene-{round_index*10+9}.png"
-            nine_colors = image_check(nine_image, shaders=True)
+            offset = (round_index + int(args.expanded_scenes)) * 10
+            base_image = client / "fps-evidence" / f"scene-{offset+7}.png"
+            one_image = client / "fps-evidence" / f"scene-{offset+8}.png"
+            nine_image = client / "fps-evidence" / f"scene-{offset+9}.png"
+            nine_colors = image_check(nine_image, shaders=not args.without_shaders)
             with Image.open(base_image) as original, Image.open(one_image) as reflection:
                 a = original.convert("RGB")
                 b = reflection.convert("RGB")
@@ -346,32 +420,54 @@ def main():
                     raise AssertionError("One mirror did not change enough actual framebuffer pixels: " + str(changed))
             checks[str(round_index)] = {"singleMirrorChangedPixels": changed,
                                         "nineMirrorColorMarkers": nine_colors}
+            if args.expanded_scenes:
+                moving_image = client / "fps-evidence" / f"scene-{offset+5}.png"
+                checks[str(round_index)]["movingMirrorColorMarkers"] = image_check(
+                    moving_image, shaders=not args.without_shaders)
+                other_planes_image = client / "fps-evidence" / f"scene-{offset+4}.png"
+                with Image.open(base_image) as original, Image.open(other_planes_image) as reflection:
+                    if original.size != reflection.size:
+                        raise AssertionError("Independent-plane image resolution changed")
+                    delta = ImageChops.difference(original.convert("RGB"), reflection.convert("RGB"))
+                    w, h = delta.size
+                    halves = [(w//5, h//3, w//2, 2*h//3), (w//2, h//3, 4*w//5, 2*h//3)]
+                    changes = [sum(max(pixel) > 20 for pixel in delta.crop(box).getdata()) for box in halves]
+                    if min(changes) < 250:
+                        raise AssertionError("Independent planes did not visibly reflect on both sides")
+                checks[str(round_index)]["independentPlaneChangedPixels"] = changes
         rounds = []
-        by_label = {label: [] for _,label in CASES}
+        by_label = {label: [] for _,label in cases}
         for round_index in range(args.rounds):
             members = {r["label"]: r for r in results if r["round"] == round_index}
             baseline = members["no-mirror"]["averageFps"]
             deltas = {label: round(100 * (members[label]["averageFps"] / baseline - 1), 2)
-                      for _, label in CASES}
+                      for _, label in cases}
             rounds.append({"round": round_index, "fpsChangePct": deltas})
-            for _, label in CASES:
+            for _, label in cases:
                 by_label[label].append(members[label])
         comparison = {
             label: {
                 "medianAvgFps": round(statistics.median(r["averageFps"] for r in trials), 3),
+                "medianP50FrameMs": round(statistics.median(r["p50FrameMs"] for r in trials), 3),
+                "medianP99FrameMs": round(statistics.median(r["p99FrameMs"] for r in trials), 3),
                 "medianP95FrameMs": round(statistics.median(r["p95FrameMs"] for r in trials), 3),
                 "fpsChangePctVsPairedBaseline": round(statistics.median(
                     rr["fpsChangePct"][label] for rr in rounds), 2),
                 "trialAvgFps": [r["averageFps"] for r in trials],
                 "samples": [r["samples"] for r in trials],
                 "reflectionPasses": [r["reflectionPasses"] for r in trials],
+                "scissorCoverageCounters": [r["scissorCoverageCounters"] for r in trials],
             } for label, trials in by_label.items()
         }
         summary = {
             "minecraft": "1.20.1",
+            "expandedScenes": args.expanded_scenes,
+            "nativeGpu": {"vendor": results[0]["glVendor"], "renderer": results[0]["glRenderer"]},
             "loader": "Forge",
-            "shader": pack.name,
-            "shaderSha256": hashlib.sha256(pack.read_bytes()).hexdigest(),
+            "shader": pack.name if pack else None,
+            "shaderSha256": hashlib.sha256(pack.read_bytes()).hexdigest() if pack else None,
+            "inputJar": input_jar[0].name if input_jar else None,
+            "inputJarSha256": input_jar[1] if input_jar else None,
             "modBranch": subprocess.check_output(["git", "rev-parse", "HEAD"],
                                                    cwd=root, text=True).strip(),
             "resolution": f"{args.width}x{args.height}",
@@ -379,6 +475,8 @@ def main():
             "stages": comparison,
             "rounds": rounds,
             "imageChecks": checks,
+            "rendererSources": sorted({r["rendererSource"] for r in results}),
+            "observedHeapBytes": [r["heapUsedBytes"] for r in results],
             "rawData": [str((client / "fps-evidence" / f"scene-{r['scenario']}.json").relative_to(root))
                         for r in results],
             "capturePaths": [str((client / "fps-evidence" / f"scene-{r['scenario']}.png").relative_to(root))
