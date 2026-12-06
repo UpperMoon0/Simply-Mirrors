@@ -1,0 +1,66 @@
+import copy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from fps_benchmark import CASES, prepare_actor_datapack
+from paired_release_benchmark import BASELINE_SHA256, evaluate, fetch_baseline, pair_report
+
+
+class PairedReceiptTests(unittest.TestCase):
+    def fake_reports(self):
+        base = {
+            "inputJarSha256": BASELINE_SHA256, "minecraft": "1.20.1", "loader": "Forge",
+            "resolution": "1280x720", "shader": None, "shaderSha256": None, "modBranch": "fixture",
+            "coverageScissorEnabled": True, "nativeGpu": {"vendor": "NVIDIA", "renderer": "test"},
+            "rounds": [{"round": 0}], "expandedScenes": False,
+            "stages": {s: {"medianAvgFps": 80, "medianP50FrameMs": 12.5, "medianP95FrameMs": 16,
+                           "medianP99FrameMs": 21} for _, s in CASES},
+        }
+        trial = copy.deepcopy(base)
+        trial["inputJarSha256"] = "a" * 64
+        trial["stages"]["one-mirror"]["medianAvgFps"] = 100
+        return base, trial
+
+    def test_reports_exact_binary_gains_and_all_frame_metrics(self):
+        base, trial = self.fake_reports()
+        stats = pair_report(base, trial, "a" * 64)["scenes"]["one-mirror"]
+        self.assertEqual(25.0, stats["medianAvgFps"]["changePct"])
+        self.assertEqual(0.0, stats["medianP99FrameMs"]["changePct"])
+
+    def test_performance_requires_shader_improvement_and_protects_tail(self):
+        base, trial = self.fake_reports()
+        row = pair_report(base, trial, "a" * 64)
+        self.assertTrue(evaluate([row]))  # Significant vanilla-only gain is not sufficient.
+        row["shader"] = "ComplementaryReimagined_r5.9.3.zip"
+        self.assertEqual([], evaluate([row]))
+        row["scenes"]["nine-coplanar-mirrors"]["medianP99FrameMs"]["changePct"] = 12
+        self.assertIn("p99 +12.00%", evaluate([row])[0])
+
+    def test_incompatible_environment_rejected(self):
+        base, trial = self.fake_reports()
+        for key, value in (("resolution", "1920x1080"), ("shader", "other.zip"),
+                           ("inputJarSha256", "not-the-jar"), ("expandedScenes", True)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                pair_report(base, {**trial, key: value}, "a" * 64)
+
+    @patch("paired_release_benchmark.urllib.request.urlopen")
+    def test_wrong_release_bytes_are_not_written(self, urlopen):
+        urlopen.return_value.__enter__.return_value.read.return_value = b"wrong blob"
+        with tempfile.TemporaryDirectory() as output, self.assertRaisesRegex(ValueError, "SHA-256"):
+            fetch_baseline(Path(output))
+            self.assertEqual([], list(Path(output).iterdir()))
+
+    def test_actor_datapack_is_scoped_to_benchmark_entities(self):
+        with tempfile.TemporaryDirectory() as root:
+            p = Path(root)
+            prepare_actor_datapack(p)
+            pack = p / "fps-visual-world/datapacks/benchmark_actor"
+            ticks = json.loads((pack / "data/minecraft/tags/functions/tick.json").read_text())
+            self.assertEqual({"values": ["mirror_bench:tick"]}, ticks)
+            actions = (pack / "data/mirror_bench/functions/tick.mcfunction").read_text().splitlines()
+            self.assertEqual(4, len(actions))
+            self.assertTrue(all("@e[tag=mirror_bench_actor" in line for line in actions))
+            self.assertTrue(all("@a" not in line and "@p" not in line for line in actions))
