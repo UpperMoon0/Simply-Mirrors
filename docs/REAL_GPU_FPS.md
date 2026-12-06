@@ -71,6 +71,13 @@ Loom for the identical probe runtime, not compiled from their source code.
 The test-only module uses a separate mixin refmap; runtime class-source evidence
 must identify the remapped input rather than a checkout class.
 
+The binary witness prepares each Loom role sequentially and freezes its launch
+options before changing the dependency graph for the other role. Gradle exits
+before the isolated game JVMs run. Only the dedicated server and client remain
+during frame timing, with the same 1 GiB and 2 GiB Java heap limits respectively
+and the same protected 4 GiB host workload ceiling. The evidence includes
+role-local classpath hashes and an optional per-process memory sample at join.
+
 The non-screening run exercises both viewport sizes with the exact pinned HIGH
 shader stack and with shaders off. It includes two independent mirror planes and
 a moving-camera scene with a server-tick-driven, disposable entity. Check the

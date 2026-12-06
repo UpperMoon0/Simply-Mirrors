@@ -3,6 +3,7 @@
 No Minecraft, GPU, network or live processes are used in these tests.
 """
 import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -47,6 +48,61 @@ class BinaryInputTests(unittest.TestCase):
             path.write_bytes(b"source code")
             with self.assertRaisesRegex(ValueError, "production JAR"):
                 fps_benchmark.binary_input(path, hashlib.sha256(path.read_bytes()).hexdigest())
+
+
+class NativeLaunchPlanTests(unittest.TestCase):
+    def fixture(self, root, role="server"):
+        module = root / "forge-1.20.1"
+        run = module / "run" / role
+        run.mkdir(parents=True)
+        java = root / "java.exe"
+        java.touch()
+        generated = module / ".gradle"
+        classpath = generated / "generatedClasspath.args"
+        properties = generated / "architectury/.properties"
+        config = generated / "loom-cache/launch.cfg"
+        legacy = generated / "loom-cache/forge_minecraft_classpath.txt"
+        paths = {classpath: "-classpath\nrelease.jar\n",
+                 properties: "architectury.classpath=release.jar\n",
+                 config: "legacyClassPath.file=" + str(legacy) + "\n",
+                 legacy: "release.jar",
+                 generated / "loom-cache/remapClasspath.txt": "",
+                 generated / "loom-cache/log4j.xml": "",
+                 generated / "architectury/.main_class": "",
+                 generated / "architectury/.transforms": ""}
+        for path, value in paths.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(value, encoding="utf-8")
+        manifest = {
+            "role": role, "java": str(java), "launchDir": str(run),
+            "mainClass": "dev.architectury.transformer.TransformerRuntime",
+            "args": ["nogui"], "environment": {"MOD_CLASSES": "verified classes"},
+            "jvmArgs": ["@" + str(classpath), "-Xmx1024m", "-Dfabric.dli.config=" + str(config),
+                        "-Darchitectury.properties=" + str(properties)],
+            "classpathArgFile": str(classpath),
+        }
+        return module, run, manifest
+
+    def test_direct_java_uses_frozen_role_files_and_keeps_heap(self):
+        with tempfile.TemporaryDirectory() as temp:
+            module, run, manifest = self.fixture(Path(temp))
+            plan = run / "native-launch.json"
+            plan.write_text(json.dumps(manifest))
+            launch = fps_benchmark.freeze_java_plan(plan, run, module, "server")
+            self.assertIn("-Xmx1024m", launch["command"])
+            self.assertIn("@" + str(run / "loom-classpath.args"), launch["command"])
+            self.assertIn("-Dfabric.dli.config=" + str(run / "loom-launch.cfg"), launch["command"])
+            self.assertIn(str(run / "forge-legacy-classpath.txt"), (run / "loom-launch.cfg").read_text())
+            self.assertEqual({"MOD_CLASSES": "verified classes"}, launch["environment"])
+
+    def test_rejects_ambient_environment_in_exported_plan(self):
+        with tempfile.TemporaryDirectory() as temp:
+            module, run, manifest = self.fixture(Path(temp))
+            manifest["environment"]["UNREVIEWED_ENVIRONMENT"] = "value"
+            plan = run / "native-launch.json"
+            plan.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "Malformed"):
+                fps_benchmark.freeze_java_plan(plan, run, module, "server")
 
 
 class FramePassCadenceTests(unittest.TestCase):
