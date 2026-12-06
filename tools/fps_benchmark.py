@@ -49,7 +49,8 @@ def prepare_actor_datapack(server_dir: Path) -> None:
 def start_private_graphics_client(command: list[str], work: Path, log_path: Path,
                                   java_home: str, gpu_profile: bool = False,
                                   coverage_scissor: bool = True,
-                                  java_tool_options: str | None = None) -> subprocess.Popen:
+                                  java_tool_options: str | None = None,
+                                  launch_environment: dict[str, str] | None = None) -> subprocess.Popen:
     """Launch directly under the verified restricted Windows graphics worker.
 
     Never query an interactive user's WTS token or use CreateProcessAsUser.
@@ -60,6 +61,9 @@ def start_private_graphics_client(command: list[str], work: Path, log_path: Path
     if not Path(java_home, "bin", "java.exe").is_file():
         raise RuntimeError("Verified Java home is missing")
     env = os.environ.copy()
+    if launch_environment and not set(launch_environment).issubset({"MOD_CLASSES", "MCP_MAPPINGS"}):
+        raise ValueError("Unexpected protected visual launch environment")
+    env.update(launch_environment or {})
     env["JAVA_HOME"] = java_home
     env["PATH"] = str(Path(java_home) / "bin") + os.pathsep + env.get("PATH", "")
     env["JAVA_TOOL_OPTIONS"] = (java_tool_options if java_tool_options is not None else
@@ -184,6 +188,88 @@ def binary_input(path: Path, expected_hash: str) -> tuple[Path, str]:
     return path, digest
 
 
+def freeze_java_plan(plan_path: Path, run_dir: Path, module: Path, role: str) -> dict:
+    """Keep role-specific Loom launch state before the next Gradle configuration.
+
+    The dev-launcher regenerates project-local config paths with the next
+    dependency graph. Snapshot its generated text/argfiles, never dependency
+    bytes or ambient environment, so the shader client cannot mutate the
+    shader-free server's launch options.
+    """
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    args, options = plan.get("args"), plan.get("jvmArgs")
+    if (plan.get("role") != role or Path(plan["launchDir"]).resolve() != run_dir.resolve()
+            or plan.get("mainClass") != "dev.architectury.transformer.TransformerRuntime"
+            or not all(isinstance(v, list) and all(type(x) is str for x in v)
+                       for v in (args, options))
+            or not isinstance(plan.get("environment"), dict)
+            or not set(plan["environment"]).issubset({"MOD_CLASSES", "MCP_MAPPINGS"})):
+        raise ValueError("Malformed Forge binary visual launch plan")
+    java = Path(plan["java"]).resolve(strict=True)
+    if java.name.lower() != "java.exe":
+        raise ValueError("Expected exact Forge Java toolchain executable")
+    classpath = Path(plan["classpathArgFile"]).resolve(strict=True)
+    if options.count("@" + plan["classpathArgFile"]) != 1:
+        raise ValueError("Missing exact Loom role classpath")
+    scope = module.resolve()
+    files = {classpath: run_dir / "loom-classpath.args"}
+    project_text = (
+        (".gradle/loom-cache/launch.cfg", "loom-launch.cfg"),
+        (".gradle/loom-cache/forge_minecraft_classpath.txt", "forge-legacy-classpath.txt"),
+        (".gradle/loom-cache/remapClasspath.txt", "loom-remap-classpath.txt"),
+        (".gradle/loom-cache/log4j.xml", "loom-log4j.xml"),
+        (".gradle/architectury/.main_class", "architectury-main.txt"),
+        (".gradle/architectury/.properties", "architectury.properties"),
+        (".gradle/architectury/.transforms", "architectury-transforms.txt"),
+    )
+    for relative, name in project_text:
+        files[(module / relative).resolve(strict=True)] = run_dir / name
+    if any(not a.is_relative_to(scope) or not a.is_file() or a.stat().st_size > 2 * 1024 * 1024
+           for a in files):
+        raise ValueError("Forge launch config escaped its owned module or size bound")
+
+    def rewrite(text):
+        for original, target in files.items():
+            source_java = str(original).replace("\\", "\\\\")
+            target_java = str(target).replace("\\", "\\\\")
+            text = text.replace(source_java, target_java)
+            text = text.replace(str(original), str(target))
+            text = text.replace(original.as_posix(), target.as_posix())
+        return text
+
+    for source, target in files.items():
+        # Loom and Architectury may write embedded Windows-native paths and
+        # explicit text escapes; use byte-stable newline handling.
+        with target.open("x", newline="", encoding="utf-8") as stream:
+            stream.write(rewrite(source.read_bytes().decode("utf-8")))
+    rewritten = [rewrite(arg) for arg in options]
+    configured_heap = "-Xmx2048m" if role == "client" else "-Xmx1024m"
+    if [arg for arg in rewritten if arg.startswith("-Xmx")] != [configured_heap]:
+        raise ValueError("Forge visual launch changed the reviewed game heap")
+    return {"command": [str(java), *rewritten, plan["mainClass"], *args],
+            "environment": {k: rewrite(str(v)) for k, v in plan["environment"].items()}}
+
+
+def prepare_binary_launch(base: list[str], root: Path, module: Path, run_dir: Path, evidence: Path,
+                          env: dict[str, str], role: str, shader_stack: str) -> dict:
+    plan = run_dir / "native-launch.json"
+    task = ":forge-1.20.1:runVisual" + role.capitalize()
+    log = evidence / f"gradle-{role}-prepare.log"
+    with log.open("w", encoding="utf-8") as stream:
+        prep = subprocess.Popen(
+            base + [f"-PvisualExportLaunch={plan}", f"-PmirrorsShaderStack={shader_stack}", task],
+            cwd=root, stdout=stream, stderr=subprocess.STDOUT,
+            creationflags=subprocess.CREATE_NO_WINDOW, env=env)
+        try:
+            code = prep.wait(timeout=600)
+        except BaseException:
+            stop_tree(prep.pid)
+            raise
+    if code != 0:
+        raise RuntimeError("Forge launcher preparation failed: " + log.read_text(errors="replace")[-8000:])
+    return freeze_java_plan(plan, run_dir, module, role)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", choices=["forge-1.20.1"], default="forge-1.20.1")
@@ -283,11 +369,32 @@ def main():
         env["JAVA_HOME"] = args.java_home
         env.setdefault("GRADLE_USER_HOME", r"D:\DevCaches\.gradle")
         env["PATH"] = str(Path(args.java_home) / "bin") + os.pathsep + env.get("PATH", "")
+        shader_stack = "off" if args.without_shaders else str(args.shader_cache.resolve())
+        server_plan = client_plan = None
+        if input_jar is not None:
+            # Gradle configures and validates each graph serially, then exits.
+            # Only the two game JVMs run at the same time under the GPU lease.
+            server_plan = prepare_binary_launch(base, root, module, server_dir, evidence, env, "server", "off")
+            client_plan = prepare_binary_launch(base, root, module, client, evidence, env, "client", shader_stack)
+            cleanup_owned_gradle_servers(root, args.run_name)
+            recorded = {}
+            for role, plan, directory in (("server", server_plan, server), ("client", client_plan, client)):
+                recorded[role] = {
+                    "launcher": Path(plan["command"][0]).name,
+                    "heap": [arg for arg in plan["command"] if arg.startswith("-Xmx")],
+                    "environmentKeys": sorted(plan["environment"]),
+                    "workingDirectory": directory.name,
+                    "classpathArgSha256": hashlib.sha256((directory / "loom-classpath.args").read_bytes()).hexdigest(),
+                }
+            (evidence / "binary-launch.json").write_text(json.dumps(recorded, indent=2) + "\n", encoding="utf-8")
+            print("FPS_STAGE binary launch plans ready; no Gradle runtime daemons", flush=True)
+        server_command = (server_plan["command"] if server_plan else
+                          base + ["-PmirrorsShaderStack=off", ":forge-1.20.1:runVisualServer"])
+        server_env = {**env, **server_plan["environment"]} if server_plan else env
         with server_log.open("w", encoding="utf-8") as stream:
             server = subprocess.Popen(
-                base + ["-PmirrorsShaderStack=off", ":forge-1.20.1:runVisualServer"],
-                cwd=root, stdout=stream, stderr=subprocess.STDOUT,
-                creationflags=subprocess.CREATE_NO_WINDOW, env=env)
+                server_command, cwd=server_dir if server_plan else root, stdout=stream,
+                stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW, env=server_env)
         print("FPS_STAGE server starting", flush=True)
         until = time.monotonic() + 600
         while time.monotonic() < until:
@@ -316,16 +423,16 @@ def main():
         if args.expanded_scenes:
             require_command(rcon, "scoreboard objectives add mirr_bench dummy")
         system_gpu(evidence, "before")
-        shader_stack = "off" if args.without_shaders else str(args.shader_cache.resolve())
         jvm = ("-Dsimplymirrors.fpsBenchmark=true -Dsimplymirrors.fpsOffscreen=true"
                + (" -Dsimplymirrors.fpsWithoutShaders=true" if args.without_shaders else "")
                + (" -Dsimplymirrors.gpuProfile=true" if args.profile_gpu else "")
                + (" -Dsimplymirrors.coverageScissor=false" if args.disable_coverage_scissor else ""))
+        client_command = (client_plan["command"] if client_plan else
+                          base + ["-PmirrorsShaderStack=" + shader_stack, ":forge-1.20.1:runVisualClient"])
         client_process = start_private_graphics_client(
-            base + ["-PmirrorsShaderStack=" + shader_stack,
-                    ":forge-1.20.1:runVisualClient"],
-            root, client_log, args.java_home, args.profile_gpu,
-            not args.disable_coverage_scissor, java_tool_options=jvm)
+            client_command, client if client_plan else root, client_log, args.java_home,
+            args.profile_gpu, not args.disable_coverage_scissor, java_tool_options=jvm,
+            launch_environment=client_plan["environment"] if client_plan else None)
         print("FPS_STAGE client launched private-GPU PID=" + str(client_process.pid), flush=True)
         # RCON accepts the teleport only after an actual client has joined.
         joined = False
@@ -341,6 +448,21 @@ def main():
             time.sleep(1)
         if not joined:
             raise TimeoutError("Minecraft graphical client did not join the local server")
+        if input_jar is not None:
+            # Diagnostic snapshot before the timed windows, not a claim about
+            # per-process VRAM or total peak usage. A protected host still
+            # enforces the real combined Job Object throughout.
+            try:
+                import psutil
+                footprint = {}
+                for role, game in (("server", server), ("client", client_process)):
+                    memory = psutil.Process(game.pid).memory_info()
+                    footprint[role] = {"workingSetBytes": memory.rss,
+                                       "privateCommitBytes": getattr(memory, "private", None)}
+                (evidence / "game-process-memory-at-join.json").write_text(
+                    json.dumps(footprint, indent=2) + "\n", encoding="utf-8")
+            except Exception as exc:  # Observation is optional; do not mask the renderer gate.
+                print("FPS_DIAGNOSTIC_PROCESS_MEMORY_UNAVAILABLE " + type(exc).__name__, flush=True)
         results = []
         for round_index in range(args.rounds):
             order = cases if round_index % 2 == 0 else list(reversed(cases))
@@ -500,7 +622,11 @@ def main():
             try:
                 server.wait(timeout=35)
             except subprocess.TimeoutExpired:
-                server.kill()
+                stop_tree(server.pid)
+                try:
+                    server.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    raise RuntimeError("Benchmark-owned server process did not stop")
         if client_process is not None and client_process.poll() is None:
             stop_tree(client_process.pid)
             try:
