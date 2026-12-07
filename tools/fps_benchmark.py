@@ -124,6 +124,26 @@ def cleanup_owned_gradle_servers(work: Path, run_name: str):
         raise RuntimeError("Benchmark-owned server wrappers leaked: " + str(remaining))
 
 
+def client_join_diagnostics(client: Path, server: Path) -> str:
+    # Detached Windows JVMs may not write to redirected stdout. Preserve each
+    # game's own log and the benchmark mixin's bounded startup state transitions.
+    sources = (
+        ("client startup", client / "visual-evidence" / "startup-states.log"),
+        ("client log", client / "logs" / "latest.log"),
+        ("server log", server / "logs" / "latest.log"),
+    )
+    evidence = []
+    for name, path in sources:
+        try:
+            with path.open("rb") as stream:
+                stream.seek(max(0, path.stat().st_size - 4000))
+                content = stream.read(4000).decode("utf-8", errors="replace").strip()
+        except OSError:
+            content = ""
+        evidence.append(f"{name}: {content or '[not recorded]'}")
+    return "\n".join(evidence)
+
+
 def wait_result(path: Path, client_process: subprocess.Popen, client_log: Path, deadline_s: int):
     until = time.monotonic() + deadline_s
     while time.monotonic() < until:
@@ -248,6 +268,15 @@ def freeze_java_plan(plan_path: Path, run_dir: Path, module: Path, role: str) ->
         raise ValueError("Forge visual launch changed the reviewed game heap")
     return {"command": [str(java), *rewritten, plan["mainClass"], *args],
             "environment": {k: rewrite(str(v)) for k, v in plan["environment"].items()}}
+
+
+def paired_quick_play(command: list[str], port: int) -> list[str]:
+    """Use Minecraft's own post-load join for the disposable Forge client."""
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("Invalid local benchmark port")
+    if any(arg.startswith("--quickPlay") for arg in command):
+        raise ValueError("Unexpected alternate Quick Play route in the frozen launch plan")
+    return [*command, "--quickPlayMultiplayer", f"127.0.0.1:{port}"]
 
 
 def prepare_binary_launch(base: list[str], root: Path, module: Path, run_dir: Path, evidence: Path,
@@ -427,8 +456,11 @@ def main():
                + (" -Dsimplymirrors.fpsWithoutShaders=true" if args.without_shaders else "")
                + (" -Dsimplymirrors.gpuProfile=true" if args.profile_gpu else "")
                + (" -Dsimplymirrors.coverageScissor=false" if args.disable_coverage_scissor else ""))
-        client_command = (client_plan["command"] if client_plan else
-                          base + ["-PmirrorsShaderStack=" + shader_stack, ":forge-1.20.1:runVisualClient"])
+        if client_plan:
+            client_command = paired_quick_play(client_plan["command"], port)
+            jvm += " -Dsimplymirrors.benchmarkQuickPlay=true"
+        else:
+            client_command = base + ["-PmirrorsShaderStack=" + shader_stack, ":forge-1.20.1:runVisualClient"]
         client_process = start_private_graphics_client(
             client_command, client if client_plan else root, client_log, args.java_home,
             args.profile_gpu, not args.disable_coverage_scissor, java_tool_options=jvm,
@@ -439,15 +471,16 @@ def main():
         until = time.monotonic() + 600
         while time.monotonic() < until:
             if client_process.poll() is not None:
-                raise RuntimeError("Client did not connect:\n" +
-                                   client_log.read_text(errors="replace")[-8000:])
+                raise RuntimeError("Client exited before joining the local test server:\n" +
+                                   client_join_diagnostics(client, server_dir))
             response = rcon.command("tp @a 0.5 65 -3.5 0 0")
             if "Teleported" in response:
                 joined = True
                 break
             time.sleep(1)
         if not joined:
-            raise TimeoutError("Minecraft graphical client did not join the local server")
+            raise TimeoutError("Minecraft graphical client did not join the local server:\n" +
+                               client_join_diagnostics(client, server_dir))
         if input_jar is not None:
             # Diagnostic snapshot before the timed windows, not a claim about
             # per-process VRAM or total peak usage. A protected host still
