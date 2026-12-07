@@ -1,0 +1,13 @@
+modLoader = "lowcodefml"
+loaderVersion = "[47,)"
+license = "MIT"
+[[mods]]
+modId = "simply_mirrors_benchmark"
+version = "1"
+displayName = "Simply Mirrors binary benchmark (test only)"
+[[dependencies.simply_mirrors_benchmark]]
+modId = "simply_mirrors"
+mandatory = true
+versionRange = "[0.1.1,)"
+ordering = "AFTER"
+side = "BOTH"

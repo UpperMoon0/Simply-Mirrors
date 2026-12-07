@@ -1,5 +1,6 @@
 package com.nstut.simplymirrors.visualtest;
 import com.nstut.simplymirrors.client.MirrorRenderer;
+import com.nstut.simplymirrors.visualsupport.FpsBenchmarkProbe;
 import com.nstut.simplymirrors.visualsupport.VisualCapture;
 import com.nstut.simplymirrors.visualsupport.VisualScene;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -25,11 +26,29 @@ public abstract class VisualProbeMixin {
     @Unique private boolean simplymirrors$captured;
     @Unique private boolean simplymirrors$done;
     @Unique private boolean simplymirrors$joining;
+    @Unique private String simplymirrors$startupState;
+
+    @Unique private void simplymirrors$recordStartup(Minecraft mc, String phase) throws java.io.IOException {
+        if (!Boolean.getBoolean("simplymirrors.fpsBenchmark")) return;
+        String state = phase + " screen=" + (mc.screen == null ? "none" : mc.screen.getClass().getName())
+                + " overlay=" + (mc.getOverlay() == null ? "none" : mc.getOverlay().getClass().getName());
+        if (state.equals(simplymirrors$startupState)) return;
+        Path evidence = mc.gameDirectory.toPath().resolve("visual-evidence");
+        Files.createDirectories(evidence);
+        Files.writeString(evidence.resolve("startup-states.log"), state + System.lineSeparator(),
+                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        simplymirrors$startupState = state;
+    }
+
     @Inject(method="runTick",at=@At("TAIL"))
     private void simplymirrors$probe(CallbackInfo ci) throws Exception {
         if(simplymirrors$done)return;Minecraft mc=Minecraft.getInstance();
-        if(simplymirrors$frames++==0) {mc.options.onboardAccessibility=false;mc.options.pauseOnLostFocus=false;mc.options.renderDistance().set(4);mc.options.bobView().set(false);mc.options.framerateLimit().set(30);mc.options.hideGui=true;}
+        if(simplymirrors$frames++==0) {mc.options.onboardAccessibility=false;mc.options.pauseOnLostFocus=false;mc.options.renderDistance().set(4);mc.options.bobView().set(false);mc.options.framerateLimit().set(Boolean.getBoolean("simplymirrors.fpsBenchmark")?260:30);mc.options.hideGui=true;if(Boolean.getBoolean("simplymirrors.fpsBenchmark"))FpsBenchmarkProbe.prepareWindow(mc);else if(Boolean.getBoolean("simplymirrors.visualOffscreen"))GLFW.glfwSetWindowPos(mc.getWindow().getWindow(),-15000,-15000);}
         if(mc.player==null||mc.level==null) {
+            boolean quickPlay = Boolean.getBoolean("simplymirrors.fpsBenchmark")
+                    && Boolean.getBoolean("simplymirrors.benchmarkQuickPlay");
+            simplymirrors$recordStartup(mc, quickPlay ? "quick-play" : simplymirrors$joining ? "connecting" : "startup");
+            if (quickPlay) return; // Native Quick Play owns the exact loopback join; never race it.
             if(simplymirrors$frames%300==0)System.out.println("SIMPLY_MIRRORS_VISUAL_STAGE "+(mc.screen==null?"none":mc.screen.getClass().getName()));
             if(mc.getOverlay()==null&&mc.screen instanceof net.minecraft.client.gui.screens.AccessibilityOnboardingScreen)mc.setScreen(new TitleScreen());
             if(!simplymirrors$joining&&mc.getOverlay()==null&&mc.screen instanceof TitleScreen) {
@@ -37,6 +56,10 @@ public abstract class VisualProbeMixin {
                 System.out.println("SIMPLY_MIRRORS_VISUAL_CONNECT "+address);ConnectScreen.startConnecting(new TitleScreen(),mc,ServerAddress.parseString(address),new ServerData("Mirror test",address,false),false);
             }
             return;
+        }
+        if(Boolean.getBoolean("simplymirrors.fpsBenchmark")) {
+            simplymirrors$recordStartup(mc, "joined");
+            FpsBenchmarkProbe.tick(mc);return;
         }
         mc.player.getAbilities().flying=true;
         int requested=VisualScene.index(mc.gameDirectory.toPath());
@@ -63,7 +86,7 @@ public abstract class VisualProbeMixin {
         boolean tab=false;for(CreativeModeTab t:BuiltInRegistries.CREATIVE_MODE_TAB)if(t!=null&&t.getDisplayName().getString().equals("Simply Mirrors"))tab=true;
         int error=glGetError();Path dir=mc.gameDirectory.toPath().resolve("visual-evidence");Files.createDirectories(dir);
         VisualCapture.save(mc.getMainRenderTarget().getColorTextureId(),mc.getMainRenderTarget().width,mc.getMainRenderTarget().height,dir.resolve("mirror-"+requested+".png"));
-        String json="{\"passes\":"+(MirrorRenderer.completedPasses-simplymirrors$startPasses)+",\"angleFrames\":"+simplymirrors$mirrorFrames+",\"glError\":"+error+",\"creativeTab\":"+tab+",\"shaderPackActive\":"+com.nstut.simplymirrors.visualsupport.ShaderProbe.active()+"}";
+        String json="{\"passes\":"+(MirrorRenderer.completedPasses-simplymirrors$startPasses)+",\"angleFrames\":"+simplymirrors$mirrorFrames+",\"glError\":"+error+",\"creativeTab\":"+tab+",\"shaderPackActive\":"+com.nstut.simplymirrors.visualsupport.ShaderProbe.active()+",\"fovDegrees\":" + mc.options.fov().get()+"}";
         Files.write(dir.resolve("result-"+requested+".json"),json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         System.out.println("SIMPLY_MIRRORS_VISUAL_RESULT "+requested+" "+json);simplymirrors$captured=true;
     }

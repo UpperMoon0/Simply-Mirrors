@@ -3,15 +3,33 @@ if (!providers.gradleProperty('visualTest').isPresent()) return
 def mc = providers.gradleProperty('visualMc').get()
 def loader = providers.gradleProperty('visualLoader').get()
 def port = providers.gradleProperty('visualPort').get()
+def visualWidth = providers.gradleProperty('visualWidth').orElse('960').get()
+def visualHeight = providers.gradleProperty('visualHeight').orElse('540').get()
 def runName = providers.gradleProperty('visualRunName').orElse('visual').get()
 if (!(runName ==~ /[a-z0-9-]+/)) throw new GradleException('Invalid visual run name')
 logger.lifecycle("Visual target: ${mc}/${loader}")
 layout.buildDirectory = file('build/visual')
+def artifact = providers.gradleProperty('visualInputJar').orNull
+if (artifact != null) {
+    if (mc != '1.20.1' || loader != 'forge' || project.name != 'forge-1.20.1')
+        throw new GradleException('Binary visual fixture requires Forge 1.20.1')
+    def inputJar = file(artifact)
+    if (!inputJar.isFile() || inputJar.name.endsWith('-sources.jar') || !inputJar.name.endsWith('.jar'))
+        throw new GradleException('Missing production mod JAR')
+    // Do not load or compile the checkout's production code or resources.
+    // Loom maps the supplied production binary for this development namespace.
+    sourceSets.main.java.setSrcDirs([])
+    sourceSets.main.resources.setSrcDirs([rootProject.file('visual-tests/binary-forge-resources')])
+    dependencies { modImplementation files(inputJar) }
+    loom.mixin.defaultRefmapName = 'simplymirrors.benchmark.refmap.json'
+}
 if (!(mc == '1.16.5' && loader == 'forge')) {
 sourceSets.main.java.srcDir(rootProject.file(rootProject == project ? '../visual-tests/common/java' : 'visual-tests/common/java'))
 sourceSets.main.java.srcDir(rootProject.file(rootProject == project ? "../visual-tests/${mc}/java" : "visual-tests/${mc}/java"))
 }
-sourceSets.main.resources.srcDir(rootProject.file(rootProject == project ? '../visual-tests/resources' : 'visual-tests/resources'))
+if (artifact == null) {
+    sourceSets.main.resources.srcDir(rootProject.file(rootProject == project ? '../visual-tests/resources' : 'visual-tests/resources'))
+}
 processResources {
     inputs.property 'visualTest', true
     doLast {
@@ -34,7 +52,7 @@ if (mc == '1.16.5' && loader == 'forge') {
             workingDirectory project.file("run/${runName}-client")
             property 'simplymirrors.visualPort', port
             jvmArgs '-Xmx1024m'
-            args '--width', '960', '--height', '540', '--mixin', 'simplymirrors.visual.mixins.json'
+            args '--width', visualWidth, '--height', visualHeight, '--mixin', 'simplymirrors.visual.mixins.json'
             mods { simply_mirrors { source sourceSets.main } }
         }
         visualServer {
@@ -54,7 +72,7 @@ if (mc == '1.16.5' && loader == 'forge') {
             systemProperty 'simplymirrors.visualTest', 'true'
             systemProperty 'simplymirrors.visualPort', port
             jvmArguments.addAll '-Xmx1024m'
-            programArguments.addAll '--width', '960', '--height', '540'
+            programArguments.addAll '--width', visualWidth, '--height', visualHeight
         }
         visualServer {
             server()
@@ -71,7 +89,7 @@ if (mc == '1.16.5' && loader == 'forge') {
             property 'simplymirrors.visualTest', 'true'
             property 'simplymirrors.visualPort', port
             vmArg '-Xmx2048m'
-            programArgs '--width', '960', '--height', '540'
+            programArgs '--width', visualWidth, '--height', visualHeight
         }
         visualServer {
             server()
@@ -80,5 +98,44 @@ if (mc == '1.16.5' && loader == 'forge') {
             programArg 'nogui'
         }
     }
-    if (loader == 'forge') loom.forge.mixinConfig('simplymirrors.visual.mixins.json')
+    if (loader == 'forge') loom.forge.mixinConfig(artifact == null ? 'simplymirrors.visual.mixins.json' : 'simplymirrors.benchmark.mixins.json')
+}
+
+// Export the exact Loom launch process without keeping Gradle alive during
+// frame timing. This opt-in path is limited to the verified binary fixture.
+def launchExport = providers.gradleProperty('visualExportLaunch').orNull
+if (launchExport != null) {
+    if (artifact == null || mc != '1.20.1' || loader != 'forge')
+        throw new GradleException('Launch export requires the Forge 1.20.1 binary visual fixture')
+    tasks.matching { it.name in ['runVisualClient', 'runVisualServer'] }.configureEach { runTask ->
+        def useClient = runTask.name == 'runVisualClient'
+        runTask.setActions([{ task ->
+            def plan = project.file(launchExport)
+            if (plan.exists()) throw new GradleException('Existing binary visual launch plan')
+            def jvm = task.allJvmArgs.toList()
+            jvm.addAll(task.jvmArguments.get())
+            jvm.addAll(task.jvmArgumentProviders.collectMany { it.asArguments().toList() })
+            def args = (task.args ?: []).toList()
+            args.addAll(task.argumentProviders.collectMany { it.asArguments().toList() })
+            if (!task.useArgFile.get())
+                throw new GradleException('Binary visual launch requires Loom classpath argfile')
+            def argfile = project.file(task.argFilePath.get())
+            if (!argfile.isFile() || jvm.count { it == '@' + argfile.absolutePath } != 1)
+                throw new GradleException('Loom classpath argfile did not resolve exactly once')
+            def environment = task.internalEnvironmentVars.get()
+            if (!environment.keySet().every { it in ['MOD_CLASSES', 'MCP_MAPPINGS'] })
+                throw new GradleException('Unexpected Loom binary visual environment keys')
+            def data = [
+                role: useClient ? 'client' : 'server',
+                java: task.javaLauncher.get().executablePath.asFile.absolutePath,
+                mainClass: task.mainClass.get(),
+                launchDir: project.file('run/' + runName + (useClient ? '-client' : '-server')).canonicalPath,
+                args: args,
+                jvmArgs: jvm,
+                environment: environment,
+                classpathArgFile: argfile.absolutePath,
+            ]
+            plan.text = groovy.json.JsonOutput.toJson(data) + '\n'
+        } as org.gradle.api.Action])
+    }
 }
