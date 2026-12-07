@@ -144,6 +144,27 @@ def client_join_diagnostics(client: Path, server: Path) -> str:
     return "\n".join(evidence)
 
 
+def use_noninteractive_forge_warnings(client: Path) -> None:
+    # Forge's native option logs warnings but still stops on ModLoadingException.
+    # Apply symmetrically to both disposable binary arms, never a user config.
+    config = client / "config"
+    config.mkdir(exist_ok=True)
+    with (config / "forge-client.toml").open("x", encoding="utf-8") as stream:
+        stream.write("[client]\nshowLoadWarnings = false\n")
+
+
+def binary_forge_loading_error(client: Path) -> bool:
+    path = client / "visual-evidence" / "startup-states.log"
+    try:
+        with path.open("rb") as stream:
+            stream.seek(max(0, path.stat().st_size - 4000))
+            states = stream.read(4000).splitlines()
+    except OSError:
+        return False
+    return bool(states and states[-1] ==
+                b"quick-play screen=net.minecraftforge.client.gui.LoadingErrorScreen overlay=none")
+
+
 def wait_result(path: Path, client_process: subprocess.Popen, client_log: Path, deadline_s: int):
     until = time.monotonic() + deadline_s
     while time.monotonic() < until:
@@ -349,6 +370,8 @@ def main():
             "renderDistance:4\nmaxFps:260\nenableVsync:false\n"
             "pauseOnLostFocus:false\nfullscreen:false\n"
             "graphicsMode:0\n", encoding="utf-8")
+        if input_jar is not None:
+            use_noninteractive_forge_warnings(client)
         port = free_port()
         rcon_port = free_port()
         if args.expanded_scenes:
@@ -472,6 +495,9 @@ def main():
         while time.monotonic() < until:
             if client_process.poll() is not None:
                 raise RuntimeError("Client exited before joining the local test server:\n" +
+                                   client_join_diagnostics(client, server_dir))
+            if client_plan and binary_forge_loading_error(client):
+                raise RuntimeError("Forge stopped loading the binary benchmark client:\n" +
                                    client_join_diagnostics(client, server_dir))
             response = rcon.command("tp @a 0.5 65 -3.5 0 0")
             if "Teleported" in response:

@@ -64,6 +64,28 @@ class JoinDiagnosticsTests(unittest.TestCase):
             self.assertNotIn("old-marker", result)
 
 
+class ForgeStartupTests(unittest.TestCase):
+    def test_foreground_loading_error_is_not_confused_with_the_loading_overlay(self):
+        with tempfile.TemporaryDirectory() as root:
+            client = Path(root)
+            self.assertFalse(fps_benchmark.binary_forge_loading_error(client))
+            log = client / "visual-evidence" / "startup-states.log"
+            log.parent.mkdir()
+            start = "quick-play screen=net.minecraftforge.client.gui.LoadingErrorScreen overlay="
+            log.write_text(start + "net.minecraftforge.client.loading.ForgeLoadingOverlay\n")
+            self.assertFalse(fps_benchmark.binary_forge_loading_error(client))
+            log.write_text(start + "none\n")
+            self.assertTrue(fps_benchmark.binary_forge_loading_error(client))
+            log.write_text(start + "none\nquick-play screen=none overlay=none\n")
+            self.assertFalse(fps_benchmark.binary_forge_loading_error(client))
+
+    def test_binary_shim_has_forge_1201_pack_metadata(self):
+        shim = fps_benchmark.ROOT / "visual-tests/binary-forge-resources/pack.mcmeta"
+        pack = json.loads(shim.read_text(encoding="utf-8"))["pack"]
+        self.assertEqual(15, pack["pack_format"])
+        self.assertTrue(pack["description"])
+
+
 class BinaryInputTests(unittest.TestCase):
     def test_accepts_exact_attested_input_and_rejects_mismatch(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -154,6 +176,9 @@ class NativeLaunchPlanTests(unittest.TestCase):
                 self.assertEqual("server", env["MOD_CLASSES"])
                 self.assertEqual([("server", f"{tag}-server", "off"),
                                   ("client", f"{tag}-client", "off")], calls)
+                self.assertEqual("[client]\nshowLoadWarnings = false\n",
+                                 (run / f"{tag}-client/config/forge-client.toml").read_text())
+                self.assertFalse((run / f"{tag}-server/config/forge-client.toml").exists())
                 receipt = json.loads((run / f"{tag}-evidence/binary-launch.json").read_text())
                 self.assertEqual({"server", "client"}, set(receipt))
                 for role, heap in (("server", "-Xmx1024m"), ("client", "-Xmx2048m")):
