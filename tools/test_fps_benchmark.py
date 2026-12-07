@@ -32,6 +32,38 @@ class NativeGraphicsSecurityTests(unittest.TestCase):
                     ["gradlew"], Path.cwd(), Path("fake.log"), "fake-java")
 
 
+class PairedQuickPlayTests(unittest.TestCase):
+    def test_frozen_client_joins_only_the_assigned_loopback_port(self):
+        plan = ["java.exe", "-Xmx2048m", "TransformerRuntime", "--width", "1280"]
+        self.assertEqual(plan + ["--quickPlayMultiplayer", "127.0.0.1:45001"],
+                         fps_benchmark.paired_quick_play(plan, 45001))
+        self.assertEqual("1280", plan[-1])
+
+    def test_rejects_conflicting_route_or_invalid_port(self):
+        with self.assertRaisesRegex(ValueError, "alternate Quick Play"):
+            fps_benchmark.paired_quick_play(["java.exe", "--quickPlayRealms", "123"], 45001)
+        for port in (True, 0, 65536):
+            with self.assertRaisesRegex(ValueError, "Invalid local benchmark port"):
+                fps_benchmark.paired_quick_play(["java.exe"], port)
+
+
+class JoinDiagnosticsTests(unittest.TestCase):
+    def test_read_bounded_game_log_tails_without_console_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            client, server = Path(temp, "client"), Path(temp, "server")
+            (client / "visual-evidence").mkdir(parents=True)
+            (client / "visual-evidence" / "startup-states.log").write_text(
+                "startup screen=TitleScreen overlay=none\n", encoding="utf-8")
+            (server / "logs").mkdir(parents=True)
+            (server / "logs" / "latest.log").write_text(
+                "old-marker" + "x" * 6000 + "server finished startup", encoding="utf-8")
+            result = fps_benchmark.client_join_diagnostics(client, server)
+            self.assertIn("startup screen=TitleScreen overlay=none", result)
+            self.assertIn("server finished startup", result)
+            self.assertIn("client log: [not recorded]", result)
+            self.assertNotIn("old-marker", result)
+
+
 class BinaryInputTests(unittest.TestCase):
     def test_accepts_exact_attested_input_and_rejects_mismatch(self):
         with tempfile.TemporaryDirectory() as temp:
