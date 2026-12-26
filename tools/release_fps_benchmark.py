@@ -25,8 +25,8 @@ from visual_smoke import Rcon, fixture, free_port, scene_file
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = [(7, "no-mirror"), (8, "one-mirror"), (9, "nine-coplanar-mirrors")]
-EXPANDED_CASES = CASES + [(4, "two-independent-planes"), (5, "moving-camera-and-entity")]
-PASSES = {7: 0, 8: 1, 9: 1, 4: 2, 5: 1}
+EXPANDED_CASES = CASES + [(4, "four-independent-planes"), (5, "moving-camera-and-entity")]
+PASSES = {7: 0, 8: 1, 9: 1, 4: 4, 5: 1}
 
 
 def prepare_actor_datapack(server_dir: Path) -> None:
@@ -306,12 +306,12 @@ def changed_pixels(delta) -> int:
     return sum(max(pixel) > 20 for pixel in flattened_pixels(delta))
 
 
-def main():
+def main(argv=None):
     with exclusive_graphics_lane():
-        return run_benchmark()
+        return run_benchmark(argv)
 
 
-def run_benchmark():
+def run_benchmark(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", choices=["forge-1.20.1"], default="forge-1.20.1")
     parser.add_argument("--width", type=int, default=1280)
@@ -326,7 +326,7 @@ def run_benchmark():
     parser.add_argument("--input-mod-sha256", help="Expected published/attested SHA-256 for the input JAR")
     parser.add_argument("--expanded-scenes", action="store_true", help="Include independent planes and moving camera/actor")
     parser.add_argument("--without-shaders", action="store_true", help="Probe the matching vanilla renderer fixture")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if bool(args.input_mod_jar) != bool(args.input_mod_sha256):
         parser.error("Supply both --input-mod-jar and --input-mod-sha256")
     cases = EXPANDED_CASES if args.expanded_scenes else CASES

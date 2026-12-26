@@ -7,6 +7,17 @@ import static org.junit.Assert.*;
 /** More than 16k candidate faces must not allow hidden faces to consume the budget. */
 public class MirrorFaceSelectorTest {
     private static final float[] PROJECTION={1,0,0,0,0,1,0,0,0,0,.1f,0,0,0,0,1};
+    @Test public void staggeredReleaseBenchmarkMirrorsExposeFourPlanes() {
+        // Release fixture scene 4. Both isolated cubes expose their north
+        // faces at different depths and opposite sides facing the camera.
+        List<MirrorSurface> candidates=new ArrayList<>();
+        Collections.addAll(candidates,MirrorSurface.faces(-1,66,0));
+        Collections.addAll(candidates,MirrorSurface.faces(1,66,-1));
+        List<MirrorSurface> visible=MirrorFaceSelector.select(candidates,PROJECTION,
+                .5,66.62,-3.5,MirrorFaceSelector.MAX_VISIBLE_FACES,s->true);
+        assertEquals(4L,visible.stream().map(MirrorSurface::planeKey).distinct().count());
+    }
+
     @Test public void hiddenNearbyFacesCannotStarveVisibleDistantWall() {
         List<MirrorSurface> candidates=new ArrayList<MirrorSurface>();
         for(int j=0;j<22000;j++) {

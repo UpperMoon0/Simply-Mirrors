@@ -25,6 +25,7 @@ import static org.lwjgl.opengl.GL33.*;
 /** Bounded, same-dimension planar reflection renderer. */
 public final class MirrorRenderer {
     public static RenderTarget redirect;
+    static int redirectColorTextureId() { return redirect.getColorTextureId(); }
     public static long completedPasses;
     private static TextureTarget target;
     private static final GlMirrorComposite COMPOSITE=new GlMirrorComposite();

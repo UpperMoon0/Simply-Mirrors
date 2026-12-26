@@ -141,7 +141,7 @@ public final class FpsBenchmarkProbe {
         if (iconified != GLFW.GLFW_FALSE) throw new IllegalStateException("Benchmark window was minimized");
         if (error != GL_NO_ERROR) throw new IllegalStateException("OpenGL error: " + error);
         long totalPasses = 0;
-        final long expectedPassesPerFrame = kind == 7 ? 0L : (kind == 4 ? 2L : 1L);
+        final long expectedPassesPerFrame = kind == 7 ? 0L : (kind == 4 ? 4L : 1L);
         for (int i = 0; i < reflectionPasses.size(); i++) {
             long count = reflectionPasses.get(i);
             if (count != expectedPassesPerFrame)

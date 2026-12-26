@@ -775,7 +775,7 @@ def run_session(args, t, module, cwd, run_name):
                 if args.interactive_offscreen:
                     from fps_benchmark import cleanup_owned_gradle_servers
                     for _, name in phases:
-                        cleanup_owned_gradle_servers(cwd,name)
+                        cleanup_owned_gradle_servers(cwd,name,task_prefix)
                 server_log.flush()
                 for _, phase_prepared in prepared[1:]:
                     shutil.copyfile(evidence/"server.log",phase_prepared[3]/"server.log")

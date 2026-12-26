@@ -259,7 +259,7 @@ public final class ReflectionScissor implements AutoCloseable {
                 GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL_TEXTURE ||
                 glGetFramebufferAttachmentParameteri(GL_DRAW_FRAMEBUFFER,
                 GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) !=
-                MirrorRenderer.redirect.getColorTextureId()) {
+                MirrorRenderer.redirectColorTextureId()) {
             finalFragmentTargetRejected++;
             return -1;
         }
@@ -381,7 +381,7 @@ public final class ReflectionScissor implements AutoCloseable {
         if (finalDual && glGetFramebufferAttachmentParameteri(
                 GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,
                 GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) !=
-                MirrorRenderer.redirect.getColorTextureId()) {
+                MirrorRenderer.redirectColorTextureId()) {
             finalDualDenied("final output not attached to mirror texture");
             return false;
         }
@@ -486,7 +486,7 @@ public final class ReflectionScissor implements AutoCloseable {
                 viewport.get(2)!=scope.frameWidth || viewport.get(3)!=scope.frameHeight)
             return dependencyDenied("non-native-viewport");
         if (glGetFramebufferAttachmentParameteri(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                    GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME)!=MirrorRenderer.redirect.getColorTextureId())
+                    GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME)!=MirrorRenderer.redirectColorTextureId())
             return dependencyDenied("not-reflection-output");
         int maxBuffers=glGetInteger(GL_MAX_DRAW_BUFFERS);
         for (int i=1;i<maxBuffers;i++)

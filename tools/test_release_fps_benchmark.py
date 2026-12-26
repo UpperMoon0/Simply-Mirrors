@@ -36,7 +36,7 @@ class ReleaseFixtureTests(unittest.TestCase):
     def test_benchmark_holds_gpu_lane_through_failure(self):
         with (patch.object(release_fps_benchmark, "exclusive_graphics_lane") as lock,
               patch.object(release_fps_benchmark, "run_benchmark") as run):
-            def fail():
+            def fail(argv):
                 lock.return_value.__enter__.assert_called_once()
                 lock.return_value.__exit__.assert_not_called()
                 raise RuntimeError("simulated failure")
@@ -269,10 +269,10 @@ class FramePassCadenceTests(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "frame 17"):
                     release_fps_benchmark.validate_frame_pass_cadence(self.evidence(scene, corrupt))
 
-    def test_independent_planes_require_two_per_frame(self):
-        release_fps_benchmark.validate_frame_pass_cadence(self.evidence(14, [2] * 40))
-        with self.assertRaisesRegex(AssertionError, "expected 2"):
-            release_fps_benchmark.validate_frame_pass_cadence(self.evidence(14, [1] * 40))
+    def test_independent_planes_require_four_passes_per_frame(self):
+        release_fps_benchmark.validate_frame_pass_cadence(self.evidence(14, [4] * 40))
+        with self.assertRaisesRegex(AssertionError, "expected 4"):
+            release_fps_benchmark.validate_frame_pass_cadence(self.evidence(14, [2] * 40))
         release_fps_benchmark.validate_frame_pass_cadence(self.evidence(15, [1] * 40))
 
     def test_bad_samples_and_aggregate_cannot_pass(self):
