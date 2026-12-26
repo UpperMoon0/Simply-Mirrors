@@ -19,7 +19,7 @@ Shader-enabled mirrors match the main camera's depth texture storage when needed
 
 The renderer also handles stencil replacement during a reflection and preserves single-layer, cube-face, and full-texture attachments when restoring state. These safeguards target the supported Iris/Oculus rendering integration and do not guarantee every shaderpack or GPU driver combination.
 
-CI verifies the repair with native OpenGL attachment-state tests and in-game shader captures. For the original incident, reproduction conditions, and full-modpack diagnostic evidence, see the [release notes](../changelog/0.1.2.md).
+CI verifies the repair with native OpenGL attachment-state tests and in-game shader captures. In ATM10 To the Sky 2.3.1, all six orientations showed only sky or clouds with Complementary, both with and without Euphoria Patcher. Vanilla reflections worked. The combination of a depth-only texture and separate packed depth/stencil attachment produced `GL_FRAMEBUFFER_UNSUPPORTED` (36061) and `GL_INVALID_FRAMEBUFFER_OPERATION` (1286). See the [development guide](development.md#development-client) for the pinned shader stacks.
 
 ## Compatibility verification
 

@@ -29,6 +29,7 @@ import static org.lwjgl.opengl.GL33.*;
 /** Planar reflections on the 26.1.2 extracted-state renderer. OpenGL compositor, no portal runtime. */
 public final class MirrorRenderer {
     public static RenderTarget redirect;
+    static int redirectColorTextureId() { return ((GlTexture)redirect.getColorTexture()).glId(); }
     public static long completedPasses;
     public static Matrix4fc reflectionProjection;
     public static final Matrix4f mainProjection=new Matrix4f();
@@ -118,17 +119,25 @@ public final class MirrorRenderer {
                 RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(target.getColorTexture(),0xff9db7ca,target.getDepthTexture(),1.0);
                 int oldFront=glGetInteger(GL_FRONT_FACE);
                 var mv=RenderSystem.getModelViewStack();mv.pushMatrix();mv.identity();
+                ReflectionScissor clipped=null;
                 try(GpuBuffer globals=globals(reflectedEye,main.width,main.height,mc,partial)) {
                     redirect=target;
+                    clipped=ReflectionScissor.begin(vp,eye.x,eye.y,eye.z,main.width,main.height,surfaces);
                     if(shaders)ShaderReflection.begin(proj,reflectedView.get(new float[16]),s.nx,s.ny,s.nz,s.cx-reflected[0],s.cy-reflected[1],s.cz-reflected[2],virtual,view,new double[]{eye.x,eye.y,eye.z},reflected,priorFrame.reflect(s));
                     RenderSystem.setGlobalSettingsUniform(globals);
                     RenderSystem.setProjectionMatrix(projectionBuffer.getBuffer(projection),ProjectionType.PERSPECTIVE);glFrontFace(GL_CW);
                     mc.levelRenderer.renderLevel(allocator,delta,false,state.cameraRenderState,reflectedView,fog,new Vector4f(color),sky,state.chunkSectionsToRender);
                 } finally {
-                    if(shaders)ShaderReflection.end();
-                    reflectionProjection=null;
-                    glFrontFace(oldFront);redirect=null;mv.popMatrix();
-                    RenderSystem.setGlobalSettingsUniform(savedGlobals);RenderSystem.setProjectionMatrix(savedProj,savedType);RenderSystem.setShaderFog(savedFog);
+                    // Even if restoring shader history or closing the scissor fails,
+                    // the main camera must regain its render state.
+                    try {
+                        try { if(shaders)ShaderReflection.end(); }
+                        finally { if(clipped!=null)clipped.close(); }
+                    } finally {
+                        reflectionProjection=null;
+                        glFrontFace(oldFront);redirect=null;mv.popMatrix();
+                        RenderSystem.setGlobalSettingsUniform(savedGlobals);RenderSystem.setProjectionMatrix(savedProj,savedType);RenderSystem.setShaderFog(savedFog);
+                    }
                 }
                 int oldDraw=glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
                 if(compositeFbo==0)compositeFbo=glGenFramebuffers();
@@ -145,7 +154,7 @@ public final class MirrorRenderer {
         } catch(RuntimeException exception) {
             failed=true;java.util.logging.Logger.getLogger("simply_mirrors").log(java.util.logging.Level.SEVERE,"Mirror reflection disabled for this world after a rendering error",exception);
         } finally {
-            mc.smartCull=oldSmartCull;reflectionProjection=null;ShaderReflection.end();
+            mc.smartCull=oldSmartCull;reflectionProjection=null;
             visible.clear();visible.addAll(savedVisible);
             redirect=null;RenderSystem.setGlobalSettingsUniform(savedGlobals);RenderSystem.setProjectionMatrix(savedProj,savedType);RenderSystem.setShaderFog(savedFog);
             if(sodium && !ShaderReflection.enabled())mc.levelRenderer.update(mc.gameRenderer.getMainCamera());
@@ -185,6 +194,6 @@ public final class MirrorRenderer {
     }
     public static void release() {
         if(target!=null)target.destroyBuffers();target=null;if(projectionBuffer!=null)projectionBuffer.close();projectionBuffer=null;
-        if(compositeFbo!=0)glDeleteFramebuffers(compositeFbo);compositeFbo=0;COMPOSITE.close();TEMPORAL.reset();redirect=null;cached.clear();lastLevel=null;failed=false;frame=0;
+        if(compositeFbo!=0)glDeleteFramebuffers(compositeFbo);compositeFbo=0;COMPOSITE.close();TEMPORAL.reset();GlTextureSnapshot.releaseScratch();redirect=null;cached.clear();lastLevel=null;failed=false;frame=0;
     }
 }

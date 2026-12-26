@@ -25,6 +25,7 @@ import static org.lwjgl.opengl.GL33.*;
 /** Bounded, same-dimension planar reflection renderer. */
 public final class MirrorRenderer {
     public static RenderTarget redirect;
+    static int redirectColorTextureId() { return redirect.getColorTextureId(); }
     public static long completedPasses;
     private static TextureTarget target;
     private static final GlMirrorComposite COMPOSITE=new GlMirrorComposite();
@@ -92,10 +93,12 @@ public final class MirrorRenderer {
                 // The virtual camera is behind the wall; portal clipping replaces ordinary wall occlusion.
                 mc.smartCull=false;
                 redirect=target;
+                ReflectionScissor clipped=null;
                 try {
                     // Iris final compositing leaves depth writes disabled; clears obey that mask.
                     RenderSystem.depthMask(true);
                     target.setClearColor(0.615f,0.718f,0.792f,1);target.clear(Minecraft.ON_OSX);target.bindWrite(true);
+                    clipped=ReflectionScissor.begin(vp,eye.x,eye.y,eye.z,main.width,main.height,surfaces);
                     if(shaders)ShaderReflection.begin(proj,array(reflectedView),surface.nx,surface.ny,surface.nz,surface.cx-reflected[0],surface.cy-reflected[1],surface.cz-reflected[2],virtual,view,new double[]{eye.x,eye.y,eye.z},reflected,priorFrame.reflect(surface));
                     RenderSystem.setProjectionMatrix(projection,com.mojang.blaze3d.vertex.VertexSorting.DISTANCE_TO_ORIGIN);glFrontFace(GL_CW);
                     // Vanilla camera-cube fitting can loop forever with an oblique near plane.
@@ -103,11 +106,17 @@ public final class MirrorRenderer {
                     mc.levelRenderer.prepareCullFrustum(reflectedEye,reflectedView,mainProjectionMatrix);
                     mc.levelRenderer.renderLevel(delta,false,virtual,game,light,reflectedView,projection);
                 } finally {
-                    if(shaders)ShaderReflection.end();
-                    RenderSystem.depthMask(oldDepthMask);
-                    mc.smartCull=oldSmartCull;glFrontFace(oldFront);redirect=null;main.bindWrite(true);RenderSystem.setProjectionMatrix(mainProjectionMatrix,com.mojang.blaze3d.vertex.VertexSorting.DISTANCE_TO_ORIGIN);
-                    mc.levelRenderer.prepareCullFrustum(eye,mainViewMatrix,mainProjectionMatrix);
-                    mc.getEntityRenderDispatcher().prepare(mc.level,camera,mc.crosshairPickEntity);
+                    // Even if restoring shader history or closing the scissor fails,
+                    // the main camera must regain its render state.
+                    try {
+                        try { if(shaders)ShaderReflection.end(); }
+                        finally { if(clipped!=null)clipped.close(); }
+                    } finally {
+                        RenderSystem.depthMask(oldDepthMask);
+                        mc.smartCull=oldSmartCull;glFrontFace(oldFront);redirect=null;main.bindWrite(true);RenderSystem.setProjectionMatrix(mainProjectionMatrix,com.mojang.blaze3d.vertex.VertexSorting.DISTANCE_TO_ORIGIN);
+                        mc.levelRenderer.prepareCullFrustum(eye,mainViewMatrix,mainProjectionMatrix);
+                        mc.getEntityRenderDispatcher().prepare(mc.level,camera,mc.crosshairPickEntity);
+                    }
                 }
                 COMPOSITE.drawMergedBatch(target.getColorTextureId(),main.width,main.height,vp,eye.x,eye.y,eye.z,surfaces);
                 completedPasses++;
@@ -136,7 +145,7 @@ public final class MirrorRenderer {
         return surfaces;
     }
     public static void release() {
-        if(target!=null)target.destroyBuffers();target=null;redirect=null;cached.clear();lastLevel=null;frame=0;failed=false;TEMPORAL.reset();COMPOSITE.close();
+        if(target!=null)target.destroyBuffers();target=null;redirect=null;cached.clear();lastLevel=null;frame=0;failed=false;TEMPORAL.reset();COMPOSITE.close();GlTextureSnapshot.releaseScratch();
     }
     private static float[] array(Matrix4f matrix) { return matrix.get(new float[16]); }
     private static Matrix4f matrix(float[] values) { return new Matrix4f().set(values); }
