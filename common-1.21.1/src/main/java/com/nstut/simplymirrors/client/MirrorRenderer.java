@@ -5,7 +5,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.nstut.simplymirrors.block.*;
 import com.nstut.simplymirrors.math.*;
-import com.nstut.simplymirrors.client.mixin.CameraAccessor;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.DeltaTracker;
@@ -135,9 +134,9 @@ public final class MirrorRenderer {
                 Matrix4f projection=shaders?matrix(proj):matrix(MirrorMatrices.oblique(proj,array(reflectedView),surface.worldNx,surface.worldNy,surface.worldNz,
                     surface.cx-reflected[0],surface.cy-reflected[1],surface.cz-reflected[2],false));
                 if(pass.hasChildren())depthVP[depth]=MirrorMatrices.multiply(array(projection),pass.view);
-                Camera virtual=new Camera();virtual.setup(mc.level,mc.getCameraEntity(),true,false,partial);
-                CameraAccessor accessor=(CameraAccessor)(Object)virtual;accessor.simplymirrors$position(reflectedEye);
-                accessor.simplymirrors$rotation(pass.yaw,pass.pitch);
+                MirrorCamera virtual=new MirrorCamera();
+                virtual.setup(mc.level,mc.getCameraEntity(),true,false,partial);
+                virtual.reflect(camera,pass,reflectedEye);
                 PoseStack pose=new PoseStack();pose.last().pose().set(reflectedView);pose.last().normal().set(new org.joml.Matrix3f(reflectedView));
                 int oldFront=glGetInteger(GL_FRONT_FACE);
                 boolean oldSmartCull=mc.smartCull;
