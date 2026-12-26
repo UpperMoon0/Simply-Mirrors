@@ -62,7 +62,12 @@ final class SableMirrors {
         try {
             if(!checked) {
                 checked=true;
-                if(SableMirrors.class.getResource("/sable.mixins.json")!=null)api=new Api();
+                try {
+                    Class.forName(ROOT+"Sable",false,SableMirrors.class.getClassLoader());
+                } catch(ClassNotFoundException absent) {
+                    return fixed;
+                }
+                api=new Api();
             }
             if(api==null)return fixed;
             Object levels=api.container.invoke(null,level);

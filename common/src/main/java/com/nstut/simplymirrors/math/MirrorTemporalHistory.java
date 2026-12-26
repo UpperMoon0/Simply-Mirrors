@@ -1,8 +1,7 @@
 package com.nstut.simplymirrors.math;
 
 /**
- * Real previous-frame main-camera pose, reflected across the *same* mirror
- * plane as the current render. No shader temporal state is advanced here.
+ * Previous-frame camera pose and the preceding positions of moving mirrors. No shader temporal state is advanced here.
  * Each Minecraft render adapter owns one instance and resets it on world exit.
  */
 public final class MirrorTemporalHistory {
@@ -13,6 +12,13 @@ public final class MirrorTemporalHistory {
         Frame previous=last==null?current:last;
         last=new Frame(view,projection,eyeX,eyeY,eyeZ,true);
         return previous;
+    }
+
+    /** Keep just one face per moving plane for the next frame, never a chain of poses. */
+    public void remember(MirrorSurface face) {
+        if(last==null || !face.moving())return;
+        if(last.moving==null)last.moving=new java.util.HashMap<>();
+        last.moving.putIfAbsent(face.planeKey(),face);
     }
 
     public void reset() { last=null; }
@@ -26,7 +32,10 @@ public final class MirrorTemporalHistory {
             this.view=view.clone();this.projection=projection.clone();
             this.x=x;this.y=y;this.z=z;
         }
-        /** Compute historical reflected pose for this exact static plane. */
+        private java.util.Map<String,MirrorSurface> moving;
+        MirrorSurface previous(MirrorSurface face) {
+            return face.moving() && moving!=null ? moving.getOrDefault(face.planeKey(),face) : face;
+        }
         public Pose reflect(MirrorSurface surface) {
             float[] reflectedView=MirrorMatrices.multiply(view,
                     ReflectionTransform.matrix(surface.worldNx,surface.worldNy,surface.worldNz));

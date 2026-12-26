@@ -55,7 +55,7 @@ public final class ReflectionPlan {
             aperture=group.bounds;
         }
         public MirrorTemporalHistory.Pose history(MirrorTemporalHistory.Frame prior) {
-            MirrorSurface s=faces.get(0);
+            MirrorSurface s=prior.previous(faces.get(0));
             return depth==0?prior.reflect(s):parent.history(prior).reflect(s);
         }
     }

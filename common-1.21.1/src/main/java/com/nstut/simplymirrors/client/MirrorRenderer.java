@@ -124,6 +124,7 @@ public final class MirrorRenderer {
                         "Matched mirror depth internal format to Iris main target");
                 }
                 MirrorSurface surface=surfaces.get(0);
+                TEMPORAL.remember(surface);
                 double[] reflected=pass.eye;
                 Vec3 reflectedEye=new Vec3(reflected[0],reflected[1],reflected[2]);
                 Matrix4f reflectedView=matrix(pass.view);

@@ -20,6 +20,10 @@ Mirrors show loaded terrain and entities within view. By default, the renderer d
 
 Shader packs are optional. For shader reflections, install a compatible Iris or Oculus setup and a shader pack on the client. See the [compatibility table](docs/development.md#development-client) and [shader guide](docs/shader-validation.md) for supported combinations and limitations.
 
+## Moving mirrors
+
+On Minecraft 1.21.1, mirrors placed on a Sable structure follow it as it moves and rotates. Sable is optional. If you use shaders, choose Sodium and Iris builds compatible with your Sable version. See the [shader guide](docs/shader-validation.md) for details.
+
 ## Customizing mirrors
 
 Use the [client settings](docs/mirror-settings.md) to adjust reflection depth, limit how many views render each frame, or give individual tiles a colored rim and an oval, arched, diamond or octagonal outline. The block keeps its full shape for placement and collision. These settings affect only your client.

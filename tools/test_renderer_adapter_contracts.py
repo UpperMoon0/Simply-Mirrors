@@ -15,7 +15,12 @@ class RendererAdapterContractTests(unittest.TestCase):
                 finder=source.split("private static List<MirrorSurface> find(",1)[1].split("public static void release()",1)[0]
                 self.assertNotRegex(finder,r"\.subList\s*\(")
                 self.assertNotRegex(finder,r"(?:out|surfaces)\.size\(\)\s*>\s*(?:1536|16384)")
-                self.assertIn("PLAN.build(cached,",source)
+                if version=="1.21.1":
+                    self.assertIn("candidates=SableMirrors.collect(mc.level,eye,cached)",source)
+                    self.assertIn("PLAN.build(candidates,",source)
+                    self.assertIn("SableMirrors.reset()",source)
+                else:
+                    self.assertIn("PLAN.build(cached,",source)
                 self.assertIn("PLAN.reset()",source)
                 self.assertIn("pass.history(priorFrame)",source)
                 self.assertIn("targets[depth-1]",source)
