@@ -32,3 +32,23 @@ tile.14.64.-5=off
 The three numbers after `tile` are block X, Y and Z. Use `plain`, `oval`, `arch`, `diamond`, `octagon` or `off`. The optional rim width is a fraction of the tile width from 0 to 0.45. The last value is a six-digit RGB color without a leading hash.
 
 A finish applies to all six faces of one block. Uncovered corners show the mirror block underneath. These are local visual choices. Other players keep their own settings, and block collision and drops stay the same. Coordinate overrides currently apply at those coordinates in every world and dimension in this instance.
+
+## Optional rendering settings
+
+The default draws the reflected world every frame at full resolution. These independent switches apply to the client. Start with one at a time. Set them to false or remove them to restore full-quality rendering.
+
+```properties
+cache=false
+reproject=false
+lod=false
+hybrid=false
+```
+
+| Switch | When enabled |
+| --- | --- |
+| `cache` | A stationary camera can use the last GPU image for one more frame within the same game tick. Moving actors and lighting may appear less smooth. |
+| `reproject` | A camera turn around a fixed eye can reuse the last image by mapping each ray back to the old view. Walking, changing the projection or turning into previously unseen glass forces a new draw. |
+| `lod` | A mirror covering less than 10% of the screen can update every third frame, or every fourth below 2.5%, within the same tick. On Minecraft 1.16.5, 1.20.1 and 1.21.1 with shaders off, these small views also use half the width and height. Expect softer details. |
+| `hybrid` | Try screen-space reflections with a fallback to the mirror view. This can increase memory use and cause artifacts near edges. |
+
+These options apply to plain glass on a single visible plane without nested reflections. Adjacent tiles on the same plane can share a view. Keep these options off if you notice flickering or uneven motion.

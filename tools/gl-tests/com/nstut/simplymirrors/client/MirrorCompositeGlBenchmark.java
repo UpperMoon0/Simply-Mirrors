@@ -82,7 +82,24 @@ public final class MirrorCompositeGlBenchmark {
         float[] id={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
         MirrorOptions plain=new MirrorOptions(new java.util.Properties());
         composite.drawView(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,plain,id,false);
+        int before=pixel(320,320);
+        id[12]=.25f;
+        composite.drawView(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,plain,id,false);
+        if(pixel(320,320)==before || pixel(240,320)!=before)throw new AssertionError("History ray mapping");
+        id[12]=0;
         composite.drawView(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,plain,id,true);
+        if(pixel(320,320)!=before)throw new AssertionError("Missing screen data must retain planar color");
+        // Positive Z projection. A green foreground strip lies just outside
+        // the right edge of the mirror. The reflected ray reaches it near z=.74.
+        float[] perspective={1,0,0,0,0,1,0,0,0,0,1,1,0,0,-.2f,0};
+        glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        glEnable(GL_SCISSOR_TEST);glScissor(500,0,140,HEIGHT);
+        glClearDepth(1-.1/.74);glClearColor(0,1,0,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);glClearDepth(1);glClearColor(0,0,0,1);
+        composite.drawView(texture,WIDTH,HEIGHT,perspective,.5,.5,0,faces,plain,null,true);
+        if(pixel(448,320)!=0x00ff00 || pixel(320,320)!=before)
+            throw new AssertionError("Hybrid ray hit or miss");
+        System.out.println("PASS: GPU history warp, screen ray hit and planar fallback");
         if(glGetError()!=GL_NO_ERROR || composite.hybridFrames==0)throw new AssertionError("Hybrid snapshot");
         glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         composite.drawMergedBatch(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,new MirrorOptions(props));
