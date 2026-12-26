@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from fps_benchmark import CASES, prepare_actor_datapack
+from release_fps_benchmark import CASES, prepare_actor_datapack
 from paired_release_benchmark import BASELINE_SHA256, evaluate, fetch_baseline, pair_report
 
 

@@ -58,6 +58,12 @@ compositor timings. The script cleans up only its own launched client and server
 
 ## Production-binary release witness
 
+The paired runner uses `tools/release_fps_benchmark.py` and the
+`visual-tests/release-1.20.1` fixture for both production JARs. The source
+experiments use `tools/fps_benchmark.py` and `visual-tests/1.20.1`.
+Their scene definitions and camera timing differ. Compare results only
+within the same fixture.
+
 The protected native Windows graphics worker can run a serial paired comparison
 against the actual GitHub v0.1.1 Forge 1.20.1 release JAR:
 
