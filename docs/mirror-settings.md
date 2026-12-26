@@ -39,12 +39,12 @@ A finish applies to all six faces of one block. Uncovered corners show the mirro
 
 ## Optional rendering settings
 
-The default draws the reflected world every frame at full resolution. These independent switches apply to the client. Start with one at a time. Set them to false or remove them to restore full-quality rendering.
+The defaults below keep full resolution and reuse eligible reflections while the camera is still. Removing a setting restores its default. To redraw every frame, set all four switches to false.
 
 ```properties
-cache=false
+cache=true
 reproject=false
-lod=false
+lod=true
 hybrid=false
 ```
 
@@ -55,4 +55,4 @@ hybrid=false
 | `lod` | A mirror covering less than 10% of the screen can update every third frame, or every fourth below 2.5%, within the same tick. Resolution stays native. Fast motion may look less smooth. |
 | `hybrid` | Try screen-space reflections with a fallback to the mirror view. This can increase memory use and cause artifacts near edges. |
 
-These options apply to plain glass on a single visible plane without nested reflections. Adjacent tiles on the same plane can share a view. A shaped or framed tile on the visible plane prevents reuse. Overrides elsewhere are fine. Keep these options off if you notice flickering or uneven motion.
+These options apply to plain glass on a single visible plane without nested reflections. Adjacent tiles on the same plane can share a view. A shaped or framed tile on the visible plane prevents reuse. Overrides elsewhere are fine. Set both `cache=false` and `lod=false` if you notice uneven motion with the default settings. Either option can reuse an image independently.

@@ -87,7 +87,7 @@ public class ReflectionPlanTest {
         List<ReflectionPlan.Step> one=plan(glass,2,4);
         ReflectionReuse cache=new ReflectionReuse();
         Properties p=new Properties();
-        p.setProperty("cache","true");p.setProperty("reproject","true");
+        p.setProperty("lod","false");p.setProperty("reproject","true");
         MirrorOptions options=new MirrorOptions(p);
         assertFalse(cache.begin(one,options,0,1,true,P));
         assertTrue(cache.begin(one,options,1,1,true,P));
@@ -110,7 +110,7 @@ public class ReflectionPlanTest {
     }
 
     @Test public void adaptiveRefreshUsesAreaWithoutSkippingNestedTargets() {
-        Properties p=new Properties();p.setProperty("lod","true");
+        Properties p=new Properties();p.setProperty("cache","false");
         MirrorOptions options=new MirrorOptions(p);
         List<ReflectionPlan.Step> one=plan(Collections.singletonList(A),2,4);
         ReflectionReuse reuse=new ReflectionReuse();
@@ -120,7 +120,28 @@ public class ReflectionPlanTest {
         assertFalse(reuse.begin(one,options,3,1,false,P));
         assertFalse(reuse.begin(plan(hall,2,4),options,4,1,false,P));
         assertFalse(reuse.begin(one,options,5,1,false,P));
-        assertFalse(reuse.begin(one,new MirrorOptions(new Properties()),6,1,false,P));
+        p.setProperty("lod","false");
+        assertFalse(reuse.begin(one,new MirrorOptions(p),6,1,false,P));
+    }
+
+    @Test public void defaultsReuseOnlyStationaryPlainViewsWithinOneTick() {
+        MirrorOptions defaults=new MirrorOptions(new Properties());
+        assertTrue(defaults.cache && defaults.lod);
+        assertFalse(defaults.hybrid || defaults.reproject || defaults.occlusion);
+        for(int z:new int[]{1,2,5}) {
+            List<MirrorSurface> glass=Collections.singletonList(new MirrorSurface(0,0,z,0,0,-1));
+            List<ReflectionPlan.Step> one=plan(glass,2,4);
+            ReflectionReuse reuse=new ReflectionReuse();
+            int period=z==1?2:z==2?3:4;
+            assertFalse(reuse.begin(one,defaults,0,1,false,P));
+            for(int frame=1;frame<period;frame++)assertTrue(reuse.begin(one,defaults,frame,1,false,P));
+            assertFalse(reuse.begin(one,defaults,period,1,false,P));
+            assertFalse(reuse.begin(one,defaults,period+1,2,false,P));
+            float[] turn=I.clone();turn[2]=.01f;turn[8]=-.01f;
+            assertFalse(reuse.begin(planner.build(glass,s->true,turn,P,.5,.5,0,1,0,1280,720,6,2,4),
+                    defaults,period+2,2,false,P));
+            assertNull(reuse.warp);
+        }
     }
 
     @Test public void unrelatedTileDoesNotDisablePlainViewReuse() {

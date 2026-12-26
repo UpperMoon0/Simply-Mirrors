@@ -31,11 +31,11 @@ public final class MirrorOptions {
     private static long checked,stamp=-1;
     private static MirrorOptions current=new MirrorOptions(new Properties());
     public MirrorOptions(Properties p) {
-        cache=flag(p,"cache");
-        reproject=flag(p,"reproject");
-        lod=flag(p,"lod");
-        hybrid=flag(p,"hybrid");
-        occlusion=flag(p,"occlusion");
+        cache=flag(p,"cache",true);
+        reproject=flag(p,"reproject",false);
+        lod=flag(p,"lod",true);
+        hybrid=flag(p,"hybrid",false);
+        occlusion=flag(p,"occlusion",false);
         planes=number(p,"planes",6,12);
         depth=number(p,"depth",2,ReflectionPlan.MAX_DEPTH);
         budget=number(p,"extraPasses",4,12);
@@ -49,8 +49,8 @@ public final class MirrorOptions {
             overrides.put(key,new Finish(p.getProperty(key)));
         }
     }
-    private static boolean flag(Properties p,String key) {
-        String value=p.getProperty(key,"false").trim();
+    private static boolean flag(Properties p,String key,boolean fallback) {
+        String value=p.getProperty(key,Boolean.toString(fallback)).trim();
         if("true".equalsIgnoreCase(value))return true;
         if("false".equalsIgnoreCase(value))return false;
         throw new IllegalArgumentException(key);

@@ -28,6 +28,8 @@ Mirrors render within 32 blocks and show loaded terrain and entities. By default
 
 Use the [client settings](https://github.com/UpperMoon0/Simply-Mirrors/blob/main/docs/mirror-settings.md) to adjust reflection depth, limit how many views render each frame, or give individual tiles a colored rim and an oval, arched, diamond or octagonal outline. The block keeps its full shape for placement and collision. These settings affect only your client.
 
+When the camera is still, a single plain mirror wall can reuse its reflection within the same game tick. Small mirrors can reuse it for longer. To refresh every frame with the default setup, set `cache=false` and `lod=false` on separate lines in `config/simplymirrors.properties`.
+
 If facing mirrors slow down the game, set `depth=0` in `config/simplymirrors.properties` to keep the first reflection only. Delete the file to restore all defaults.
 
 ## Feedback and credits
