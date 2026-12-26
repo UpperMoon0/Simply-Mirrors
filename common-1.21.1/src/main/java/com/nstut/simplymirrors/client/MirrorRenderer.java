@@ -154,8 +154,15 @@ public final class MirrorRenderer {
                     RenderSystem.setProjectionMatrix(projection,com.mojang.blaze3d.vertex.VertexSorting.DISTANCE_TO_ORIGIN);glFrontFace((depth&1)==0?GL_CW:GL_CCW);
                     // Vanilla camera-cube fitting can loop forever with an oblique near plane.
                     // Cull conservatively with perspective; retain oblique projection for drawing.
-                    mc.levelRenderer.prepareCullFrustum(reflectedEye,reflectedView,mainProjectionMatrix);
-                    mc.levelRenderer.renderLevel(delta,false,virtual,game,light,reflectedView,projection);
+                    // Sable also reads GameRenderer.getMainCamera() for water masks without Iris.
+                    Object previousCamera=ShaderReflection.camera;
+                    try {
+                        if(!shaders && SableMirrors.present())ShaderReflection.camera=virtual;
+                        mc.levelRenderer.prepareCullFrustum(reflectedEye,reflectedView,mainProjectionMatrix);
+                        mc.levelRenderer.renderLevel(delta,false,virtual,game,light,reflectedView,projection);
+                    } finally {
+                        ShaderReflection.camera=previousCamera;
+                    }
                 } finally {
                     // Even if restoring shader history or closing the scissor fails,
                     // the main camera must regain its render state.

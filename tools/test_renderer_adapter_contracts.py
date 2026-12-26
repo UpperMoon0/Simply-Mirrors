@@ -16,6 +16,16 @@ class RendererAdapterContractTests(unittest.TestCase):
         self.assertNotIn("isPassenger()",camera)
         self.assertIn("new ReflectedBasis(pass,main.getLookVector(),main.getUpVector())",camera)
 
+    def test_sable_water_mask_uses_reflected_camera_without_shaders(self):
+        client=ROOT/"common-1.21.1/src/main/java/com/nstut/simplymirrors/client"
+        source=(client/"MirrorRenderer.java").read_text()
+        scope=source.split("Object previousCamera=ShaderReflection.camera;",1)[1]
+        body,cleanup=scope.split("} finally {",1)
+        self.assertIn("try {",body)
+        self.assertLess(body.index("if(!shaders && SableMirrors.present())ShaderReflection.camera=virtual;"),
+                        body.index("renderLevel(delta,false,virtual,"))
+        self.assertTrue(cleanup.strip().startswith("ShaderReflection.camera=previousCamera;"))
+
     def test_ysm_detection_and_camera_scope(self):
         client=ROOT/"common-1.20.1/src/main/java/com/nstut/simplymirrors/client"
         source=(client/"MirrorRenderer.java").read_text()
