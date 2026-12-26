@@ -1,59 +1,29 @@
 # Simply Mirrors
 
-**Real reflections. Six reflective sides.**
+Build a full-length mirror, a mirrored hallway or a ceiling that reflects the room below. Simply Mirrors adds a frameless block with live reflections on **all six sides**, including the top and bottom. You can see your character, other players, mobs and the surrounding world.
 
-Simply Mirrors adds a craftable, full-block mirror that reflects the world around it—including players and other entities. Every side reflects, so you can build wall mirrors, mirrored pillars, reflective floors, or mirrored ceilings with the same block.
+## Crafting and building
 
-## Build it your way
+Surround **one iron ingot with eight glass blocks** in a crafting table to make one mirror. In Creative, find it in the **Simply Mirrors** tab.
 
-- **All six faces reflect:** the four sides, top, and bottom work regardless of placement direction.
-- **No built-in frame:** use wood, stone, metal, or any other blocks to match your build.
-- **Seamless larger mirrors:** place mirror blocks together to create a continuous reflective surface.
-- **A dedicated creative tab:** find the block in the Simply Mirrors tab.
-- **A simple survival recipe:** surround one iron ingot with eight glass blocks to craft one mirror block.
-- **Shader reflections:** use the tested Iris/Oculus and Complementary Reimagined combinations below, including indoor and entity reflections.
+Place the block in any direction. Adjacent mirrors join into a continuous surface. Leave the edges bare or build a frame from your favorite blocks.
 
-Try a bathroom mirror, a grand hall of mirrors, a polished dance floor, or a ceiling that reflects the room below.
+## Installation
 
-## Supported versions
+Choose the file that matches your Minecraft version and mod loader. For multiplayer, install Simply Mirrors on the server and on each player's client.
 
-| Minecraft | Mod loaders |
-| --- | --- |
-| 1.16.5 | Fabric, Forge |
-| 1.20.1 | Fabric, Forge |
-| 1.21.1 | Fabric, NeoForge |
-| 26.1.2 | Fabric, NeoForge |
+- **Fabric** also requires [Fabric API](https://www.curseforge.com/minecraft/mc-mods/fabric-api).
+- **Forge and NeoForge** need only their matching loader.
+- **Shaders are optional.** Install a compatible Iris or Oculus setup and a shader pack on your client. See the [compatibility table](https://github.com/UpperMoon0/Simply-Mirrors/blob/main/docs/development.md#development-client) for combinations with Complementary Reimagined.
 
-Install the file matching your Minecraft version and loader. Fabric versions also require **[Fabric API](https://www.curseforge.com/minecraft/mc-mods/fabric-api)**. Install Simply Mirrors on both the client and server when playing multiplayer.
+## Performance tips
 
-**Immersive Portals and Architectury API are not required.**
-
-## Compatibility and performance
-
-Mirrors render when you are within 32 blocks, showing currently loaded terrain and entities. Up to six visible mirror planes can render per frame; larger flat surfaces share a reflection, while viewing more separate planes can reduce performance.
-
-Shader reflections support Iris/Oculus with correct mirror clipping and reflected terrain visibility, including modern Sodium pipelines. They preserve camera, shadow, and temporal state while rendering a separate view. The tested combinations all use **Complementary Reimagined r5.9.3**:
-
-| Minecraft | Loader | Shader loader | Terrain renderer |
-| --- | --- | --- | --- |
-| 1.16.5 | Fabric | Iris 1.4.5 | Sodium 0.2.0 |
-| 1.16.5 | Forge | Oculus 1.4.8 | Rubidium 0.2.13 |
-| 1.20.1 | Fabric | Iris 1.7.6 | Sodium 0.5.12 beta 2 |
-| 1.20.1 | Forge | Oculus 1.8.0 | Embeddium 0.3.31 |
-| 1.21.1 | Fabric | Iris 1.8.8 | Sodium 0.6.13 |
-| 1.21.1 | NeoForge | Iris 1.8.12 | Sodium 0.6.13 |
-| 26.1.2 | Fabric / NeoForge | Iris 1.11.4 | Sodium 0.9.2 |
-
-On NeoForge 1.21.1, the renderer also handles the incompatible split depth/stencil attachments that can otherwise produce sky-only mirrors. Repairs are limited to incomplete reflection framebuffers, with the main-camera state preserved. Compatibility is validated against the pinned rendering stacks above; other shaderpacks and GPU drivers are not guaranteed.
-
-Shader mods and packs are optional: install the matching combination on your client if you want shaders. They are not bundled with Simply Mirrors or required on a dedicated server. Other shader packs and versions have not been validated. See the [shader validation guide](https://github.com/UpperMoon0/Simply-Mirrors/blob/main/docs/shader-validation.md) for current coverage and the [changelog](https://github.com/UpperMoon0/Simply-Mirrors/tree/main/changelog) for release-specific history.
-
-Mirrors reflecting other mirrors recursively are not supported. Reflections preserve the main view's temporal history but do not yet accumulate separate per-mirror history. Minecraft 26.1.2 currently requires the OpenGL renderer.
+Mirrors render within 32 blocks and show loaded terrain and entities. Up to six visible mirror planes can render at once. A large, flat mirror shares one view across its blocks. If your frame rate drops, try reducing the number of separate mirror planes visible at once. Mirrors cannot reflect each other recursively.
 
 ## Feedback and credits
 
-Found a problem? Please include your Minecraft version, mod loader, and latest log when [reporting an issue](https://github.com/UpperMoon0/Simply-Mirrors/issues).
+When [reporting a problem](https://github.com/UpperMoon0/Simply-Mirrors/issues), include your Minecraft version, loader, shader setup and latest log.
 
-Inspired by the mirrors in **Immersive Portals CE**. Simply Mirrors runs independently and is licensed under **MIT**.
+Inspired by the mirrors in **Immersive Portals CE**. Simply Mirrors runs independently of Immersive Portals and Architectury API.
 
-[Source code](https://github.com/UpperMoon0/Simply-Mirrors)
+[Source code](https://github.com/UpperMoon0/Simply-Mirrors) · [MIT license](https://github.com/UpperMoon0/Simply-Mirrors/blob/main/LICENSE)

@@ -83,9 +83,9 @@ public final class MirrorRenderer {
                 // The virtual camera is behind the wall; portal clipping replaces ordinary wall occlusion.
                 mc.smartCull=false;
                 redirect=target;
-                MirrorGpuProfiler.begin();
                 ReflectionScissor clipped=null;
                 try {
+                    MirrorGpuProfiler.begin();
                     // Iris final compositing leaves depth writes disabled; clears obey that mask.
                     RenderSystem.depthMask(true);
                     target.setClearColor(0.615f,0.718f,0.792f,1);target.clear(Minecraft.ON_OSX);target.bindWrite(true);
@@ -97,29 +97,33 @@ public final class MirrorRenderer {
                     // Cull conservatively with perspective; retain oblique projection for drawing.
                     // Only reflected section culling uses a padded mirror footprint.
                     // The actual projection, framebuffer, viewport and shader history remain native.
-                    int[] coverageBounds=MirrorCoverage.scissor(vp,eye.x,eye.y,eye.z,
-                            main.width,main.height,surfaces);
                     // The 1080p shader A/B showed no reproducible gain; retain only opt-in diagnostics.
                     boolean cropAllowed=Boolean.getBoolean("simplymirrors.frustumCrop")
                             && !"false".equalsIgnoreCase(
                             System.getProperty("simplymirrors.coverageScissor","true"));
                     Matrix4f cullingProjection=cropAllowed
                         ?matrix(ReflectionFrustumCrop.crop(array(mainProjectionMatrix),
-                                main.width,main.height,coverageBounds))
+                                main.width,main.height,MirrorCoverage.scissor(vp,eye.x,eye.y,eye.z,
+                                        main.width,main.height,surfaces)))
                         :mainProjectionMatrix;
                     MirrorApertureCulling.begin(surfaces, reflectedEye);
                     mc.levelRenderer.prepareCullFrustum(pose,reflectedEye,cullingProjection);
                     mc.levelRenderer.renderLevel(pose,partial,deadline,false,virtual,game,light,projection);
                     MirrorGpuProfiler.mark(4);
                 } finally {
-                    try { if(shaders)ShaderReflection.end(); }
-                    finally { if(clipped!=null)clipped.close(); }
-                    MirrorApertureCulling.end();
-                    RenderSystem.depthMask(oldDepthMask);
-                    mc.smartCull=oldSmartCull;glFrontFace(oldFront);redirect=null;main.bindWrite(true);RenderSystem.setProjectionMatrix(mainProjectionMatrix,com.mojang.blaze3d.vertex.VertexSorting.DISTANCE_TO_ORIGIN);
-                    mc.levelRenderer.prepareCullFrustum(mainPose,eye,mainProjectionMatrix);
-                    mc.getEntityRenderDispatcher().prepare(mc.level,camera,mc.crosshairPickEntity);
-                    MirrorGpuProfiler.mark(5);
+                    // Even if restoring shader history or closing the scissor fails,
+                    // the main camera must regain its render state.
+                    try {
+                        try { if(shaders)ShaderReflection.end(); }
+                        finally { if(clipped!=null)clipped.close(); }
+                    } finally {
+                        MirrorApertureCulling.end();
+                        RenderSystem.depthMask(oldDepthMask);
+                        mc.smartCull=oldSmartCull;glFrontFace(oldFront);redirect=null;main.bindWrite(true);RenderSystem.setProjectionMatrix(mainProjectionMatrix,com.mojang.blaze3d.vertex.VertexSorting.DISTANCE_TO_ORIGIN);
+                        mc.levelRenderer.prepareCullFrustum(mainPose,eye,mainProjectionMatrix);
+                        mc.getEntityRenderDispatcher().prepare(mc.level,camera,mc.crosshairPickEntity);
+                        MirrorGpuProfiler.mark(5);
+                    }
                 }
                 COMPOSITE.drawMergedBatch(target.getColorTextureId(),main.width,main.height,vp,eye.x,eye.y,eye.z,surfaces);
                 MirrorGpuProfiler.mark(6);

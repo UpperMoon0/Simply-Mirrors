@@ -24,6 +24,24 @@ class PairedReceiptTests(unittest.TestCase):
         trial["stages"]["one-mirror"]["medianAvgFps"] = 100
         return base, trial
 
+    def test_empty_trials_and_missing_static_scenes_are_rejected(self):
+        from paired_release_benchmark import compare_static_captures
+        base, trial = self.fake_reports()
+        with self.assertRaises(ValueError):
+            pair_report(dict(base, rounds=[]), dict(trial, rounds=[]), "a" * 64)
+        with tempfile.TemporaryDirectory() as output, patch("paired_release_benchmark.ROOT", Path(output)):
+            (Path(output) / "scene-7.png").touch()
+            with self.assertRaisesRegex(ValueError, "capture inventory"):
+                compare_static_captures(dict(base, capturePaths=["scene-7.png"]),
+                                        dict(trial, capturePaths=["scene-7.png"]))
+
+    def test_wrong_scene_rejected_in_both_runners(self):
+        import fps_benchmark
+        import release_fps_benchmark
+        for runner in (fps_benchmark, release_fps_benchmark):
+            with self.assertRaisesRegex(AssertionError, "Expected scene"):
+                runner.validate_frame_pass_cadence({"scenario": 8}, 18)
+
     def test_reports_exact_binary_gains_and_all_frame_metrics(self):
         base, trial = self.fake_reports()
         stats = pair_report(base, trial, "a" * 64)["scenes"]["one-mirror"]

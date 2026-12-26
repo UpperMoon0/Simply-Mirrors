@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 
+from benchmark_cleanup import owned_gradle_server_wrapper_pids
 from shader_stack import prepare, install_pack
 from image_pixels import flattened_pixels
 from visual_smoke import Rcon, fixture, free_port, scene_file, disconnected_during_login
@@ -128,34 +129,6 @@ def stop_tree(pid: int):
                        check=False)
 
 
-def owned_gradle_server_wrapper_pids(work: Path, run_name: str) -> list[int]:
-    """Find only THIS disposable run's orphaned Windows Gradle server launchers.
-
-    On Windows a .bat Popen may terminate while its JVM children survive;
-    waiting for the cmd.exe PID alone is not sufficient process cleanup.
-    This query NEVER matches the user's normal Java/Minecraft processes.
-    """
-    root = str(work).replace("'", "''")
-    tag = ("-PvisualRunName=" + run_name).replace("'", "''")
-    script = (
-        "$root='" + root + "';"
-        "$tag='" + tag + "';"
-        "Get-CimInstance Win32_Process | Where-Object {"
-        "$_.Name -eq 'java.exe' -and $_.CommandLine -and "
-        "$_.CommandLine.Contains('GradleWrapperMain') -and "
-        "$_.CommandLine.Contains($tag) -and "
-        "$_.CommandLine.IndexOf($root,[StringComparison]::OrdinalIgnoreCase) -ge 0"
-        "} | Select-Object -ExpandProperty ProcessId"
-    )
-    found = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-        capture_output=True, text=True, timeout=35, check=False)
-    if found.returncode != 0:
-        raise RuntimeError("Failed to enumerate only benchmark-owned server wrappers: "
-                           + found.stderr[-1500:])
-    return [int(line) for line in found.stdout.splitlines() if line.strip().isdigit()]
-
-
 def cleanup_owned_gradle_servers(work: Path, run_name: str):
     # The gracefully issued RCON 'stop' may leave cmd.exe/GradleWrapperMain
     # children alive. Kill ONLY the process trees tagged with this run's unique
@@ -195,15 +168,18 @@ def validate_native_resolution(result: dict, requested_width: int,
         raise AssertionError(f"Native GPU framebuffer is {actual!r}, expected {expected}")
 
 
-def validate_frame_pass_cadence(result):
+def validate_frame_pass_cadence(result, expected_scene=None):
     """Reject fast-but-missing reflection frames, including sparse dropouts."""
     scene = result["scenario"]
+    if expected_scene is not None and scene != expected_scene:
+        raise AssertionError(f"Expected scene {expected_scene}, got {scene}")
     if scene % 10 not in (7, 8, 9):
         raise AssertionError(f"Unexpected FPS scene {scene}")
     samples = result["samples"]
     intervals = result["frameIntervalsNs"]
     passes = result["passesPerFrame"]
-    if samples < 30 or len(intervals) != samples or len(passes) != samples:
+    if (samples < 30 or len(intervals) != samples or len(passes) != samples
+            or any(type(x) is not int or x <= 0 for x in intervals)):
         raise AssertionError(f"Malformed per-frame FPS evidence: {scene}")
     expected = 0 if scene % 10 == 7 else 1
     for i, count in enumerate(passes):
@@ -506,7 +482,7 @@ def run_benchmark():
                 print(f"FPS_STAGE round={round_index} measuring {label}", flush=True)
                 result = wait_result(client / "fps-evidence" / f"scene-{number}.json",
                                      client_process, client_log, 240)
-                validate_frame_pass_cadence(result)
+                validate_frame_pass_cadence(result, number)
                 validate_native_resolution(result, args.width, args.height)
                 if not result["shaderActive"] or result["windowIconified"] or result["glError"] != 0:
                     raise RuntimeError("Invalid game/shader/GL measurement " + str(result))

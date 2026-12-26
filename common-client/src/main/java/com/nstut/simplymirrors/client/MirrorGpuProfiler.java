@@ -29,6 +29,8 @@ public final class MirrorGpuProfiler {
 
     private MirrorGpuProfiler() { }
 
+    static boolean recording() { return current != null; }
+
     public static void begin() {
         if (!ENABLED) return;
         ShaderQuadGpuProfiler.poll();

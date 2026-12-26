@@ -55,7 +55,7 @@ def pair_report(base: dict, trial: dict, candidate_sha: str) -> dict:
     cases = tuple(name for _, name in (EXPANDED_CASES if expanded else CASES))
     if set(base["stages"]) != set(cases) or set(trial["stages"]) != set(cases):
         raise ValueError("Missing benchmark scene")
-    if len(base["rounds"]) != len(trial["rounds"]):
+    if not base["rounds"] or len(base["rounds"]) != len(trial["rounds"]):
         raise ValueError("Both arms must have equal trial counts")
     pairs = {}
     for name in cases:
@@ -77,6 +77,9 @@ def compare_static_captures(base: dict, trial: dict) -> list[dict]:
     # difference with same-renderer optimization on/off parity expectations.
     from PIL import Image, ImageChops, ImageStat
     fixed = {7, 8, 9, 4}
+    expanded = base["expandedScenes"]
+    expected = {10 * (i + int(expanded)) + kind for i in range(len(base["rounds"]))
+                for kind, _ in (EXPANDED_CASES if expanded else CASES) if kind in fixed}
     def index(summary):
         out = {}
         for raw in summary["capturePaths"]:
@@ -85,15 +88,17 @@ def compare_static_captures(base: dict, trial: dict) -> list[dict]:
                 raise ValueError("Invalid benchmark capture path")
             scene = int(path.stem.removeprefix("scene-"))
             if scene % 10 in fixed:
+                if scene in out:
+                    raise ValueError("Duplicate static capture")
                 out[scene] = path
         return out
     first, second = index(base), index(trial)
-    if not first or first.keys() != second.keys():
+    if not first or first.keys() != expected or second.keys() != expected:
         raise ValueError("Different static capture inventory")
     diffs = []
     for scene, path in sorted(first.items()):
         with Image.open(path) as left, Image.open(second[scene]) as right:
-            if left.size != right.size:
+            if left.size != right.size or f"{left.width}x{left.height}" != base["resolution"]:
                 raise ValueError("Paired framebuffer screenshot dimensions differed")
             delta = ImageChops.difference(left.convert("RGB"), right.convert("RGB"))
             diffs.append({"scene": scene, "size": list(left.size),
@@ -190,6 +195,11 @@ def execute(args, candidate, candidate_sha, output, output_file, report):
             subprocess.run(cmd, cwd=ROOT, check=True, timeout=2700)
             summary_path = artifact_root / (tag + "-evidence") / "summary.json"
             summary[name] = json.loads(summary_path.read_text(encoding="utf-8"))
+            arm = summary[name]
+            if (arm["resolution"] != f"{width}x{height}" or bool(arm["shader"]) != shaders
+                    or arm["expandedScenes"] != (not args.screening)
+                    or len(arm["rounds"]) != (1 if args.screening else 3)):
+                raise ValueError(f"Unexpected benchmark configuration for {tag}")
             evidence_paths[name] = str(summary_path.relative_to(ROOT))
         pair = pair_report(summary["baseline"], summary["candidate"], candidate_sha)
         pair["armOrder"] = [key for key, _, _ in arms]
