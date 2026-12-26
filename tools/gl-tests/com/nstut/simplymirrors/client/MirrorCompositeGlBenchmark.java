@@ -90,6 +90,17 @@ public final class MirrorCompositeGlBenchmark {
             composite.drawClipped(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,style,split);
             if(pixel(260,320)!=0 || pixel(380,320)==0 || glIsEnabled(GL_CLIP_DISTANCE0))
                 throw new AssertionError("Nested tile crosses its parent clip plane");
+            glEnable(GL_CLIP_DISTANCE0);
+            try {
+                composite.drawClipped(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,style,split);
+                if(!glIsEnabled(GL_CLIP_DISTANCE0))throw new AssertionError("Lost caller clip state");
+                glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+                composite.drawView(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,style,null,false);
+                if(pixel(260,320)==0 || pixel(380,320)==0 || !glIsEnabled(GL_CLIP_DISTANCE0))
+                    throw new AssertionError("Ordinary tile inherited parent clipping or changed caller state");
+            } finally {
+                glDisable(GL_CLIP_DISTANCE0);
+            }
         }
         glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         // A biased depth at 30 blocks would move the clipping boundary by about 0.09 blocks.

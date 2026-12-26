@@ -138,17 +138,14 @@ public final class GlMirrorComposite implements AutoCloseable {
     // Iris preserves the original projection. Clip the nested tile without changing its depth.
     void drawClipped(int texture,int w,int h,float[] vp,double x,double y,double z,
                      List<MirrorSurface> faces,MirrorOptions options,MirrorSurface parent) {
-        boolean enabled=glIsEnabled(GL_CLIP_DISTANCE0);
         parentClip=MirrorMatrices.clipPlane(vp,parent.worldNx,parent.worldNy,parent.worldNz,
                 parent.cx-x,parent.cy-y,parent.cz-z);
         // The vertex buffer subtracts w * DEPTH_BIAS from z. Undo that shift for clipping only.
         parentClip[3]+=(float)(parentClip[2]*DEPTH_BIAS);
         try {
-            glEnable(GL_CLIP_DISTANCE0);
             drawMergedBatch(texture,w,h,vp,x,y,z,faces,options);
         } finally {
             parentClip=null;
-            if(!enabled)glDisable(GL_CLIP_DISTANCE0);
         }
     }
 
@@ -265,7 +262,11 @@ public final class GlMirrorComposite implements AutoCloseable {
         if(samplers)glBindSampler(0,0);
         boolean depth=glIsEnabled(GL_DEPTH_TEST),cull=glIsEnabled(GL_CULL_FACE),blend=glIsEnabled(GL_BLEND);
         boolean depthMask=glGetBoolean(GL_DEPTH_WRITEMASK);int depthFunc=glGetInteger(GL_DEPTH_FUNC);
+        boolean clipEnabled=glIsEnabled(GL_CLIP_DISTANCE0);
+        boolean needsClip=parentClip!=null;
         try {
+            // A caller may already use clip distance 0. Only nested tiles have a valid parent plane.
+            if(clipEnabled!=needsClip)set(GL_CLIP_DISTANCE0,needsClip);
             FloatBuffer vertices=vertices(Math.multiplyExact(surfaces.size(),24),persistent);
             for(MirrorGeometry surface:surfaces) {
                 surface.writeCorners(corners);
@@ -312,6 +313,7 @@ public final class GlMirrorComposite implements AutoCloseable {
             glBindTexture(GL_TEXTURE_2D,texture);glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,vbo);glBufferData(GL_ARRAY_BUFFER,vertices,GL_STREAM_DRAW);
             glDrawArrays(GL_TRIANGLES,0,Math.multiplyExact(surfaces.size(),6));
         } finally {
+            if(clipEnabled!=needsClip)set(GL_CLIP_DISTANCE0,clipEnabled);
             glBindBuffer(GL_ARRAY_BUFFER,oldBuffer);glBindVertexArray(oldVao);glUseProgram(oldProgram);
             glBindTexture(GL_TEXTURE_2D,oldTexture);if(samplers)glBindSampler(0,oldSampler);glActiveTexture(oldActive);glDepthMask(depthMask);glDepthFunc(depthFunc);
             set(GL_DEPTH_TEST,depth);set(GL_CULL_FACE,cull);set(GL_BLEND,blend);
