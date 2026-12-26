@@ -19,11 +19,6 @@ public final class ReflectionReuse {
         return pass.screenFraction()<.10;
     }
 
-    // A shader pack owns native-size attachments. Vary temporal detail only there.
-    public static int scale(List<ReflectionPlan.Step> steps,MirrorOptions options,boolean shaders) {
-        return options.lod && !shaders && steps.size()==2 && small(steps.get(0).camera) ? 2 : 1;
-    }
-
     public boolean begin(List<ReflectionPlan.Step> steps,MirrorOptions options,int frame,
                          long gameTick,boolean shaders,float[] proj) {
         warp=null;

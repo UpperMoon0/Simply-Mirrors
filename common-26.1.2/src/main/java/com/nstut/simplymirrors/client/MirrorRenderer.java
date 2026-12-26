@@ -97,9 +97,8 @@ public final class MirrorRenderer {
         try {
             boolean experiment=settings.cache||settings.reproject||settings.lod||settings.hybrid;
             boolean shaderMode=experiment && ShaderReflection.enabled();
-            int scale=1;
-            int tw=Math.max(1,main.width/scale),th=Math.max(1,main.height/scale);
-            if(targets[0]!=null && (targets[0].width!=tw || targets[0].height!=th))releaseTargets();
+            // Keep native dimensions. Vanilla entity passes can restore the window viewport.
+            if(targets[0]!=null && (targets[0].width!=main.width || targets[0].height!=main.height))releaseTargets();
             boolean reuse=false;
             if(projectionBuffer==null)projectionBuffer=new ProjectionMatrixBuffer("Simply Mirrors projection");
             if(settings.occlusion) {
@@ -130,7 +129,7 @@ public final class MirrorRenderer {
                     reuse=REUSE.begin(steps,settings,frame,mc.level.getGameTime(),shaderMode,proj);
                     if(frame%120==0 && Boolean.getBoolean("simplymirrors.logReuse"))
                         System.out.println("MIRROR_REUSE frame="+frame+" draws="+REUSE.draws+" hits="+REUSE.hits+
-                                " turns="+REUSE.turns+" hybrid="+COMPOSITE.hybridFrames+" scale="+scale);
+                                " turns="+REUSE.turns+" hybrid="+COMPOSITE.hybridFrames);
                     if(reuse)continue;
                 }
                 if(step.composite) {
@@ -182,7 +181,7 @@ public final class MirrorRenderer {
                 ReflectionScissor clipped=null;
                 try(GpuBuffer globals=globals(reflectedEye,main.width,main.height,mc,partial)) {
                     redirect=target;
-                    clipped=ReflectionScissor.begin(vp,viewer[0],viewer[1],viewer[2],tw,th,surfaces);
+                    clipped=ReflectionScissor.begin(vp,viewer[0],viewer[1],viewer[2],main.width,main.height,surfaces);
                     if(shaders)ShaderReflection.begin(proj,reflectedView.get(new float[16]),s.nx,s.ny,s.nz,s.cx-reflected[0],s.cy-reflected[1],s.cz-reflected[2],virtual,view,new double[]{eye.x,eye.y,eye.z},reflected,pass.history(priorFrame));
                     RenderSystem.setGlobalSettingsUniform(globals);
                     RenderSystem.setProjectionMatrix(projectionBuffer.getBuffer(projection),ProjectionType.PERSPECTIVE);glFrontFace((depth&1)==0?GL_CW:GL_CCW);

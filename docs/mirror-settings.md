@@ -48,7 +48,7 @@ hybrid=false
 | --- | --- |
 | `cache` | A stationary camera can use the last GPU image for one more frame within the same game tick. Moving actors and lighting may appear less smooth. |
 | `reproject` | A camera turn around a fixed eye can reuse the last image by mapping each ray back to the old view. Walking, changing the projection or turning into previously unseen glass forces a new draw. |
-| `lod` | A mirror covering less than 10% of the screen can update every third frame, or every fourth below 2.5%, within the same tick. On Minecraft 1.16.5, 1.20.1 and 1.21.1 with shaders off, these small views also use half the width and height. Expect softer details. |
+| `lod` | A mirror covering less than 10% of the screen can update every third frame, or every fourth below 2.5%, within the same tick. Resolution stays native. Fast motion may look less smooth. |
 | `hybrid` | Try screen-space reflections with a fallback to the mirror view. This can increase memory use and cause artifacts near edges. |
 
 These options apply to plain glass on a single visible plane without nested reflections. Adjacent tiles on the same plane can share a view. Keep these options off if you notice flickering or uneven motion.

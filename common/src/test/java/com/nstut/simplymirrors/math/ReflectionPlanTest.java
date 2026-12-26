@@ -109,13 +109,17 @@ public class ReflectionPlanTest {
         assertNull(cache.warp);
     }
 
-    @Test public void lodProtectsShaderTargetsAndRecursiveViews() {
+    @Test public void adaptiveRefreshUsesAreaWithoutSkippingNestedTargets() {
         Properties p=new Properties();p.setProperty("lod","true");
         MirrorOptions options=new MirrorOptions(p);
         List<ReflectionPlan.Step> one=plan(Collections.singletonList(A),2,4);
-        assertEquals(2,ReflectionReuse.scale(one,options,false));
-        assertEquals(1,ReflectionReuse.scale(one,options,true));
-        assertEquals(1,ReflectionReuse.scale(plan(hall,2,4),options,false));
-        assertEquals(1,ReflectionReuse.scale(one,new MirrorOptions(new Properties()),false));
+        ReflectionReuse reuse=new ReflectionReuse();
+        assertFalse(reuse.begin(one,options,0,1,false,P));
+        assertTrue(reuse.begin(one,options,1,1,false,P));
+        assertTrue(reuse.begin(one,options,2,1,false,P));
+        assertFalse(reuse.begin(one,options,3,1,false,P));
+        assertFalse(reuse.begin(plan(hall,2,4),options,4,1,false,P));
+        assertFalse(reuse.begin(one,options,5,1,false,P));
+        assertFalse(reuse.begin(one,new MirrorOptions(new Properties()),6,1,false,P));
     }
 }

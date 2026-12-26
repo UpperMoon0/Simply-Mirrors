@@ -74,9 +74,8 @@ public final class MirrorRenderer {
         try {
             boolean experiment=settings.cache||settings.reproject||settings.lod||settings.hybrid;
             boolean shaderMode=experiment && ShaderReflection.enabled();
-            int scale=ReflectionReuse.scale(steps,settings,shaderMode);
-            int tw=Math.max(1,main.width/scale),th=Math.max(1,main.height/scale);
-            if(targets[0]!=null && (targets[0].width!=tw || targets[0].height!=th))releaseTargets();
+            // Keep native dimensions. Vanilla entity passes can restore the window viewport.
+            if(targets[0]!=null && (targets[0].width!=main.width || targets[0].height!=main.height))releaseTargets();
             boolean reuse=false;
             if(settings.occlusion) {
                 main.bindWrite(true);
@@ -98,7 +97,7 @@ public final class MirrorRenderer {
                     reuse=REUSE.begin(steps,settings,frame,mc.level.getGameTime(),shaderMode,proj);
                     if(frame%120==0 && Boolean.getBoolean("simplymirrors.logReuse"))
                         System.out.println("MIRROR_REUSE frame="+frame+" draws="+REUSE.draws+" hits="+REUSE.hits+
-                                " turns="+REUSE.turns+" hybrid="+COMPOSITE.hybridFrames+" scale="+scale);
+                                " turns="+REUSE.turns+" hybrid="+COMPOSITE.hybridFrames);
                     if(reuse)continue;
                 }
                 if(step.composite) {
@@ -135,7 +134,7 @@ public final class MirrorRenderer {
                     // Iris final compositing leaves depth writes disabled; clears obey that mask.
                     RenderSystem.depthMask(true);
                     target.setClearColor(0.615f,0.718f,0.792f,1);target.clear(Minecraft.ON_OSX);target.bindWrite(true);
-                    clipped=ReflectionScissor.begin(vp,viewer[0],viewer[1],viewer[2],tw,th,surfaces);
+                    clipped=ReflectionScissor.begin(vp,viewer[0],viewer[1],viewer[2],main.width,main.height,surfaces);
                     if(shaders)ShaderReflection.begin(proj,array(reflectedView),surface.nx,surface.ny,surface.nz,surface.cx-reflected[0],surface.cy-reflected[1],surface.cz-reflected[2],virtual,view,new double[]{eye.x,eye.y,eye.z},reflected,pass.history(priorFrame));
                     game.resetProjectionMatrix(projection);glFrontFace((depth&1)==0?GL_CW:GL_CCW);
                     

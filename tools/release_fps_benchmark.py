@@ -608,6 +608,18 @@ def run_benchmark(argv=None):
                     raise AssertionError("One mirror did not change enough actual framebuffer pixels: " + str(changed))
             checks[str(round_index)] = {"singleMirrorChangedPixels": changed,
                                         "nineMirrorColorMarkers": nine_colors}
+            if args.research_matrix:
+                # The wall remains green even if the entity renderer uses a wrong viewport.
+                # Compare the player against the full-resolution first round.
+                from PIL import ImageStat
+                with Image.open(client / "fps-evidence" / "scene-8.png") as reference:
+                    box = tuple(round(v * extent) for v, extent in zip(
+                        (625/1280,345/720,655/1280,418/720), (a.width,a.height,a.width,a.height)))
+                    delta = ImageChops.difference(reference.convert("RGB").crop(box), b.crop(box))
+                    player_error = sum(ImageStat.Stat(delta).mean) / 3
+                    if player_error > 8:
+                        raise AssertionError(f"Player changed in single mirror, round {round_index}: {player_error:.2f}")
+                    checks[str(round_index)]["playerMeanError"] = round(player_error, 3)
             if args.expanded_scenes:
                 moving_image = client / "fps-evidence" / f"scene-{offset+5}.png"
                 checks[str(round_index)]["movingMirrorColorMarkers"] = image_check(
