@@ -129,15 +129,15 @@ def stop_tree(pid: int):
                        check=False)
 
 
-def cleanup_owned_gradle_servers(work: Path, run_name: str):
+def cleanup_owned_gradle_servers(work: Path, run_name: str, task_prefix=":forge-1.20.1:"):
     # The gracefully issued RCON 'stop' may leave cmd.exe/GradleWrapperMain
     # children alive. Kill ONLY the process trees tagged with this run's unique
     # Gradle -PvisualRunName property, then assert that none remain.
-    stale = owned_gradle_server_wrapper_pids(work, run_name)
+    stale = owned_gradle_server_wrapper_pids(work, run_name, task_prefix)
     for pid in stale:
         print("FPS_CLEANUP owned test wrapper PID=" + str(pid), flush=True)
         stop_tree(pid)
-    remaining = owned_gradle_server_wrapper_pids(work, run_name)
+    remaining = owned_gradle_server_wrapper_pids(work, run_name, task_prefix)
     if remaining:
         raise RuntimeError("Benchmark-owned server wrappers leaked: " + str(remaining))
 

@@ -24,6 +24,29 @@ class PairedReceiptTests(unittest.TestCase):
         trial["stages"]["one-mirror"]["medianAvgFps"] = 100
         return base, trial
 
+    def test_timeout_unwinds_runner_before_releasing_gpu(self):
+        from types import SimpleNamespace
+        import paired_release_benchmark as paired
+        import release_fps_benchmark as runner
+        args = SimpleNamespace(screening=True, run_name="fps-test", shader_cache=Path("."), java_home=Path("."))
+        with (patch.object(paired, "fetch_baseline", return_value=Path("baseline.jar")),
+              patch.object(runner, "exclusive_graphics_lane") as lane,
+              patch.object(runner, "run_benchmark") as run):
+            events = []
+            def timeout(argv):
+                try:
+                    self.assertIn("fps-test-0-baseline", argv)
+                    raise TimeoutError("stage deadline")
+                finally:
+                    lane.return_value.__exit__.assert_not_called()
+                    events.append("cleanup")
+            run.side_effect = timeout
+            with self.assertRaisesRegex(TimeoutError, "stage deadline"):
+                paired.execute(args, Path("trial.jar"), "a" * 64, Path("."), None,
+                               {"completedConfigurations": []})
+            self.assertEqual(["cleanup"], events)
+            lane.return_value.__exit__.assert_called_once()
+
     def test_empty_trials_and_missing_static_scenes_are_rejected(self):
         from paired_release_benchmark import compare_static_captures
         base, trial = self.fake_reports()
@@ -67,8 +90,9 @@ class PairedReceiptTests(unittest.TestCase):
     @patch("paired_release_benchmark.urllib.request.urlopen")
     def test_wrong_release_bytes_are_not_written(self, urlopen):
         urlopen.return_value.__enter__.return_value.read.return_value = b"wrong blob"
-        with tempfile.TemporaryDirectory() as output, self.assertRaisesRegex(ValueError, "SHA-256"):
-            fetch_baseline(Path(output))
+        with tempfile.TemporaryDirectory() as output:
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                fetch_baseline(Path(output))
             self.assertEqual([], list(Path(output).iterdir()))
 
     def test_actor_datapack_is_scoped_to_benchmark_entities(self):

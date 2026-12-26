@@ -14,8 +14,7 @@ import math
 import os
 from pathlib import Path
 import re
-import subprocess
-import sys
+import release_fps_benchmark
 import urllib.request
 
 from release_fps_benchmark import CASES, EXPANDED_CASES, binary_input
@@ -182,8 +181,7 @@ def execute(args, candidate, candidate_sha, output, output_file, report):
         evidence_paths = {}
         for name, jar, digest in arms:
             tag = f"{args.run_name}-{index}-{name}"
-            cmd = [sys.executable, str(ROOT / "tools" / "release_fps_benchmark.py"),
-                   "--width", str(width), "--height", str(height),
+            cmd = ["--width", str(width), "--height", str(height),
                    "--rounds", "1" if args.screening else "3",
                    "--run-name", tag, "--shader-cache", str(args.shader_cache.resolve()),
                    "--java-home", str(args.java_home.resolve()),
@@ -192,7 +190,9 @@ def execute(args, candidate, candidate_sha, output, output_file, report):
                 cmd.append("--expanded-scenes")
             if not shaders:
                 cmd.append("--without-shaders")
-            subprocess.run(cmd, cwd=ROOT, check=True, timeout=2700)
+            # Each stage has its own deadline. Keep teardown in the same
+            # process so timeouts unwind game processes before releasing the GPU.
+            release_fps_benchmark.main(cmd)
             summary_path = artifact_root / (tag + "-evidence") / "summary.json"
             summary[name] = json.loads(summary_path.read_text(encoding="utf-8"))
             arm = summary[name]

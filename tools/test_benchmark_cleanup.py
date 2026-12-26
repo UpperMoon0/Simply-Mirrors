@@ -17,3 +17,13 @@ class BenchmarkCleanupTests(unittest.TestCase):
                          ("-PvisualRunName", "-Pother=-PvisualRunName")):
             with self.subTest(new=new):
                 self.assertNotRegex(cmd.replace(old, new), pattern)
+    def test_visual_jobs_use_their_actual_task_prefix(self):
+        root = Path(r"D:\work\mirrors")
+        for name, prefix in (("visual", ":fabric-1.21.1:"), ("shader", "")):
+            pattern = wrapper_pattern(root, name, prefix)
+            cmd = (r'java -classpath "D:\work\mirrors\gradle\wrapper\gradle-wrapper.jar" '
+                   'org.gradle.wrapper.GradleWrapperMain '
+                   f'-PvisualRunName={name} {prefix}runVisualClient')
+            self.assertRegex(cmd, pattern)
+            self.assertNotRegex(cmd, wrapper_pattern(root, name))
+            self.assertNotRegex(cmd.replace(name, name+"-other"), pattern)

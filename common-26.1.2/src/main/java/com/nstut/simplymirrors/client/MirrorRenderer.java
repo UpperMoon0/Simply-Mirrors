@@ -29,6 +29,7 @@ import static org.lwjgl.opengl.GL33.*;
 /** Planar reflections on the 26.1.2 extracted-state renderer. OpenGL compositor, no portal runtime. */
 public final class MirrorRenderer {
     public static RenderTarget redirect;
+    static int redirectColorTextureId() { return ((GlTexture)redirect.getColorTexture()).glId(); }
     public static long completedPasses;
     public static Matrix4fc reflectionProjection;
     public static final Matrix4f mainProjection=new Matrix4f();

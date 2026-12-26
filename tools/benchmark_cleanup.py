@@ -4,9 +4,11 @@ import re
 import subprocess
 
 
-def wrapper_pattern(work: Path, run_name: str) -> str:
-    if not re.fullmatch(r"fps-[a-z0-9-]+", run_name):
+def wrapper_pattern(work: Path, run_name: str, task_prefix: str = ":forge-1.20.1:") -> str:
+    if not re.fullmatch(r"[a-z0-9-]+", run_name):
         raise ValueError("Invalid benchmark run name")
+    if task_prefix and not re.fullmatch(r":[a-z0-9.-]+:", task_prefix):
+        raise ValueError("Invalid visual task prefix")
     jar = PureWindowsPath(work) / "gradle/wrapper/gradle-wrapper.jar"
     # The batch wrapper quotes its classpath. Permit equivalent unquoted
     # paths and doubled separators from APP_HOME, but no sibling directories.
@@ -15,11 +17,11 @@ def wrapper_pattern(work: Path, run_name: str) -> str:
     return (r'(?i)(?:^|\s)-classpath\s+(?:"' + path + r'"|' + path + r')\s+'
             r'org\.gradle\.wrapper\.GradleWrapperMain\s+(?-i:'
             r'(?=(?:.*\s)?"?' + tag + r'"?(?:\s|$))'
-            r'(?:.*\s)?"?:forge-1\.20\.1:runVisual(?:Server|Client)"?(?:\s|$))')
+            r'(?:.*\s)?"?' + re.escape(task_prefix) + r'runVisual(?:Server|Client)"?(?:\s|$))')
 
 
-def owned_gradle_server_wrapper_pids(work: Path, run_name: str) -> list[int]:
-    pattern = wrapper_pattern(work, run_name).replace("'", "''")
+def owned_gradle_server_wrapper_pids(work: Path, run_name: str, task_prefix: str = ":forge-1.20.1:") -> list[int]:
+    pattern = wrapper_pattern(work, run_name, task_prefix).replace("'", "''")
     script = (
         "$ErrorActionPreference='Stop';"
         "Get-CimInstance Win32_Process | Where-Object {"

@@ -85,7 +85,8 @@ and the same protected 4 GiB host workload ceiling. The evidence includes
 role-local classpath hashes and an optional per-process memory sample at join.
 
 The non-screening run exercises both viewport sizes with the exact pinned HIGH
-shader stack and with shaders off. It includes two independent mirror planes and
+shader stack and with shaders off. Two staggered mirror blocks expose four
+independent planes, each with its own reflection pass. The run also includes
 a moving-camera scene with a server-tick-driven, disposable entity. Check the
 atomic paired receipt, individual summary files, raw frame intervals,
 framebuffer captures, process logs and GPU snapshots. JVM heap and whole-GPU
