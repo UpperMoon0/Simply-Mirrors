@@ -40,15 +40,22 @@ public final class ReflectionPlan {
             this.parent=parent;depth=parent.depth+1;faces=group.faces;
             MirrorSurface s=faces.get(0);
             eye=s.plane().reflectPoint(parent.eye[0],parent.eye[1],parent.eye[2]);
-            view=MirrorMatrices.multiply(parent.view,ReflectionTransform.matrix(s.nx,s.ny,s.nz));
+            view=MirrorMatrices.multiply(parent.view,ReflectionTransform.matrix(s.worldNx,s.worldNy,s.worldNz));
             vp=MirrorMatrices.multiply(projection,view);
-            yaw=s.ny!=0?parent.yaw:s.nz!=0?180-parent.yaw:-parent.yaw;
-            pitch=s.ny!=0?-parent.pitch:parent.pitch;
+            if(s.moving()) {
+                double y=Math.toRadians(parent.yaw),p=Math.toRadians(parent.pitch);
+                double[] look=ReflectionTransform.reflectVector(-Math.sin(y)*Math.cos(p),-Math.sin(p),
+                        Math.cos(y)*Math.cos(p),s.worldNx,s.worldNy,s.worldNz);
+                yaw=(float)Math.toDegrees(Math.atan2(-look[0],look[2]));
+                pitch=(float)Math.toDegrees(Math.atan2(-look[1],Math.hypot(look[0],look[2])));
+            } else {
+                yaw=s.ny!=0?parent.yaw:s.nz!=0?180-parent.yaw:-parent.yaw;
+                pitch=s.ny!=0?-parent.pitch:parent.pitch;
+            }
             aperture=group.bounds;
         }
         public MirrorTemporalHistory.Pose history(MirrorTemporalHistory.Frame prior) {
-            MirrorSurface s=faces.get(0);
-            return depth==0?prior.reflect(s):parent.history(prior).reflect(s);
+            return prior.reflect(depth==0?null:parent.history(prior),faces.get(0));
         }
     }
 
@@ -66,8 +73,7 @@ public final class ReflectionPlan {
         }
     }
 
-    // Cache only the CPU visibility plan. Animated content and GPU history
-    // are drawn fresh even when the camera is completely stationary.
+    // CPU visibility caching is independent of GPU image reuse.
     private List<MirrorSurface> source;
     private View root;
     private float[] projection;
@@ -119,7 +125,7 @@ public final class ReflectionPlan {
             if(!s.frontFacing(from.eye[0],from.eye[1],from.eye[2],.025))continue;
             // Everything on or behind the previous glass is clipped. In
             // particular, never schedule the reverse side of the same cube.
-            if(portal!=null && !portal.frontFacing(s.cx,s.cy,s.cz,.001))continue;
+            if(portal!=null && !inFrontOfPortal(portal,s,corners))continue;
             double dx=s.cx-from.eye[0],dy=s.cy-from.eye[1],dz=s.cz-from.eye[2];
             double distance=dx*dx+dy*dy+dz*dz;
             if(distance>32*32 || !bounds(from,s,corners,rect) || !exposed.test(s))continue;
@@ -145,6 +151,16 @@ public final class ReflectionPlan {
             if(next.depth<depth && remaining>0)expand(next,candidates,exposed);
             steps.add(new Step(next,true));
         }
+    }
+
+    private static boolean inFrontOfPortal(MirrorSurface portal,MirrorSurface face,double[] corners) {
+        if(portal.frontFacing(face.cx,face.cy,face.cz,.001))return true;
+        if(!portal.moving() && !face.moving())return false;
+        // A tilted tile can cross the parent plane even when its center is behind it.
+        face.writeCorners(corners);
+        for(int i=0;i<12;i+=3)
+            if(portal.frontFacing(corners[i],corners[i+1],corners[i+2],.002))return true;
+        return false;
     }
 
     // Project the actual four corners, including their outward offset.

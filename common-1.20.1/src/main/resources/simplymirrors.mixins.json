@@ -6,6 +6,7 @@
   "plugin": "com.nstut.simplymirrors.client.EmbeddiumAperturePlugin",
   "client": [
     "CameraAccessor",
+    "YsmPerspectiveMixin",
     "MinecraftMixin",
     "LevelRendererMixin",
     "IrisDepthTargetMixin",

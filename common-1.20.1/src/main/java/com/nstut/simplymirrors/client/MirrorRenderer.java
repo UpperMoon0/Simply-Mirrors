@@ -25,6 +25,13 @@ import static org.lwjgl.opengl.GL33.*;
 /** Bounded, same-dimension planar reflection renderer. */
 public final class MirrorRenderer {
     public static RenderTarget redirect;
+    // World-body renderers can consult the global camera instead of the render argument.
+    private static final boolean YSM=MirrorRenderer.class.getClassLoader().getResource("yes_steve_model.mixins.json")!=null;
+    private static Camera modelCamera;
+    public static boolean reflectedModelView() {
+        // Iris temporarily switches back to the real camera while updating uniforms.
+        return modelCamera!=null && ShaderReflection.camera==modelCamera && RenderSystem.isOnRenderThread();
+    }
     static int redirectColorTextureId() { return redirect.getColorTextureId(); }
     public static long completedPasses;
     private static final TextureTarget[] targets=new TextureTarget[ReflectionPlan.MAX_DEPTH+1];
@@ -157,7 +164,17 @@ public final class MirrorRenderer {
                         :mainProjectionMatrix;
                     MirrorApertureCulling.begin(surfaces, reflectedEye);
                     mc.levelRenderer.prepareCullFrustum(pose,reflectedEye,cullingProjection);
-                    mc.levelRenderer.renderLevel(pose,partial,deadline,false,virtual,game,light,projection);
+                    Object oldCamera=ShaderReflection.camera;
+                    try {
+                        if(YSM) {
+                            modelCamera=virtual;
+                            ShaderReflection.camera=virtual;
+                        }
+                        mc.levelRenderer.renderLevel(pose,partial,deadline,false,virtual,game,light,projection);
+                    } finally {
+                        modelCamera=null;
+                        ShaderReflection.camera=oldCamera;
+                    }
                     MirrorGpuProfiler.mark(4);
                 } finally {
                     // Even if restoring shader history or closing the scissor fails,

@@ -35,16 +35,18 @@ tile.14.64.-5=off
 
 The three numbers after `tile` are block X, Y and Z. Use whole numbers without leading zeros. For example, `tile.12.64.-5` targets the block at X 12, Y 64, Z −5. A tile setting replaces the entire default finish for that block. Use `plain`, `oval`, `arch`, `diamond`, `octagon` or `off`. The optional rim width is a fraction of the tile width from 0 to 0.45. The last value is a six-digit RGB color without a leading hash. Specify a nonzero rim width before the color to make it visible. The default rim color is `c0a472`. Use `off` to show the block texture without a reflection.
 
+On Sable structures, use the block coordinates in the structure's plot. Moving or rotating the structure keeps those coordinates fixed. A setting for the block's original world position may stop applying when you assemble the structure.
+
 A finish applies to all six faces of one block. Uncovered corners show the mirror block underneath. These are local visual choices. Other players keep their own settings, and block collision and drops stay the same. Coordinate overrides currently apply at those coordinates in every world and dimension in this instance.
 
 ## Optional rendering settings
 
-The default draws the reflected world every frame at full resolution. These independent switches apply to the client. Start with one at a time. Set them to false or remove them to restore full-quality rendering.
+The defaults below keep full resolution and reuse eligible reflections while the camera is still. Removing a setting restores its default. To redraw every frame, set all four switches to false.
 
 ```properties
-cache=false
+cache=true
 reproject=false
-lod=false
+lod=true
 hybrid=false
 ```
 
@@ -55,4 +57,4 @@ hybrid=false
 | `lod` | A mirror covering less than 10% of the screen can update every third frame, or every fourth below 2.5%, within the same tick. Resolution stays native. Fast motion may look less smooth. |
 | `hybrid` | Try screen-space reflections with a fallback to the mirror view. This can increase memory use and cause artifacts near edges. |
 
-These options apply to plain glass on a single visible plane without nested reflections. Adjacent tiles on the same plane can share a view. A shaped or framed tile on the visible plane prevents reuse. Overrides elsewhere are fine. Keep these options off if you notice flickering or uneven motion.
+These options apply to plain glass on a single visible plane without nested reflections. Adjacent tiles on the same plane can share a view. A shaped or framed tile on the visible plane prevents reuse. Overrides elsewhere are fine. Set both `cache=false` and `lod=false` if you notice uneven motion with the default settings. Either option can reuse an image independently.

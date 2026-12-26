@@ -24,9 +24,15 @@ Choose the file that matches your Minecraft version and mod loader. For multipla
 
 Mirrors render within 32 blocks and show loaded terrain and entities. By default, up to six visible mirror planes can render at once. A large, flat mirror shares one view across its blocks. If your frame rate drops, try reducing the number of separate mirror planes visible at once. Facing mirrors reflect each other. By default, a reflection can contain two more reflections. Each extra view costs rendering time.
 
+## Moving mirrors
+
+On Minecraft 1.21.1, mirrors placed on a Sable structure follow it as it moves and rotates. Sable is optional. If you use shaders, choose Sodium and Iris builds compatible with your Sable version. See the [shader guide](https://github.com/UpperMoon0/Simply-Mirrors/blob/main/docs/shader-validation.md) for details.
+
 ## Customizing mirrors
 
 Use the [client settings](https://github.com/UpperMoon0/Simply-Mirrors/blob/main/docs/mirror-settings.md) to adjust reflection depth, limit how many views render each frame, or give individual tiles a colored rim and an oval, arched, diamond or octagonal outline. The block keeps its full shape for placement and collision. These settings affect only your client.
+
+When the camera is still, a single plain mirror wall can reuse its reflection within the same game tick. Small mirrors can reuse it for longer. To refresh every frame with the default setup, set `cache=false` and `lod=false` on separate lines in `config/simplymirrors.properties`.
 
 If facing mirrors slow down the game, set `depth=0` in `config/simplymirrors.properties` to keep the first reflection only. Delete the file to restore all defaults.
 

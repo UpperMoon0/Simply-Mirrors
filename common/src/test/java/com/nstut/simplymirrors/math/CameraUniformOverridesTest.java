@@ -111,6 +111,19 @@ public class CameraUniformOverridesTest {
         gl.bind(0);pass.upload();gl.bind(1);pass.upload();pass.restore();
         assertTrue(gl.floats.get(1).isEmpty()); assertTrue(gl.ints.isEmpty());
     }
+    @Test public void missingPlaneUsesCurrentMatricesAndEyeTogether() {
+        Uniforms gl=new Uniforms();
+        CameraUniformOverrides pass=new CameraUniformOverrides(gl,IDENTITY,IDENTITY,REFLECT_X,
+                new double[]{30012.5,64.25,-2.25},new double[]{30008.5,64.25,-2.25},
+                REFLECT_Y,REFLECT_Y,new double[]{0,0,0},new double[]{1,1,1},false);
+        pass.upload();
+        assertArrayEquals(REFLECT_X,gl.get("gbufferPreviousModelView"),0);
+        assertArrayEquals(IDENTITY,gl.get("gbufferPreviousProjection"),0);
+        assertArrayEquals(gl.get("cameraPosition"),gl.get("previousCameraPosition"),0);
+        pass.restore();
+        assertArrayEquals(REFLECT_Y,gl.get("gbufferPreviousModelView"),0);
+    }
+
     @Test public void reflectedCameraVelocityUsesActualHistoricalPoseAndRestoresIt() {
         Uniforms gl=new Uniforms();
         float[] priorView=IDENTITY.clone();priorView[12]=.25f;

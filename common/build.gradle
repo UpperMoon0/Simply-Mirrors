@@ -11,6 +11,7 @@ test { useJUnit(); testLogging { events 'failed', 'skipped' } }
 tasks.named('compileTestJava') {
     source rootProject.file('common-client/src/main/java/com/nstut/simplymirrors/client/IrisCameraState.java')
     source rootProject.file('common-1.21.1/src/main/java/com/nstut/simplymirrors/client/ShaderMatrices.java')
+    source rootProject.file('common-1.21.1/src/main/java/com/nstut/simplymirrors/client/ReflectedBasis.java')
 }
 
 // Native GL tests run on the actual OS of the reviewed CI graphics worker.

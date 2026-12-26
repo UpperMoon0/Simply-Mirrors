@@ -132,6 +132,23 @@ public final class GlMirrorComposite implements AutoCloseable {
     }
 
     /** Snapshot before compositing. Never sample a live draw attachment. */
+    private static final double DEPTH_BIAS=.00001;
+    private float[] parentClip;
+
+    // Iris preserves the original projection. Clip the nested tile without changing its depth.
+    void drawClipped(int texture,int w,int h,float[] vp,double x,double y,double z,
+                     List<MirrorSurface> faces,MirrorOptions options,MirrorSurface parent) {
+        parentClip=MirrorMatrices.clipPlane(vp,parent.worldNx,parent.worldNy,parent.worldNz,
+                parent.cx-x,parent.cy-y,parent.cz-z);
+        // The vertex buffer subtracts w * DEPTH_BIAS from z. Undo that shift for clipping only.
+        parentClip[3]+=(float)(parentClip[2]*DEPTH_BIAS);
+        try {
+            drawMergedBatch(texture,w,h,vp,x,y,z,faces,options);
+        } finally {
+            parentClip=null;
+        }
+    }
+
     public void drawView(int texture,int w,int h,float[] vp,double x,double y,double z,
                          List<MirrorSurface> faces,MirrorOptions options,float[] map,boolean hybrid) {
         if(!hybrid && map==null) {
@@ -220,7 +237,7 @@ public final class GlMirrorComposite implements AutoCloseable {
     }
     /** Merge adjacent unit faces into exact rectangle coverage; retain the full-resolution texture. */
     public void drawMergedBatch(int texture,int width,int height,float[] viewProjection,double eyeX,double eyeY,double eyeZ,List<MirrorSurface> surfaces) {
-        if(surfaces.size()<16) {
+        if(surfaces.size()<16 || surfaces.get(0).moving()) {
             drawGeometry(texture,width,height,viewProjection,eyeX,eyeY,eyeZ,surfaces,true,null);
         } else {
             String key=surfaces.get(0).planeKey();
@@ -245,7 +262,11 @@ public final class GlMirrorComposite implements AutoCloseable {
         if(samplers)glBindSampler(0,0);
         boolean depth=glIsEnabled(GL_DEPTH_TEST),cull=glIsEnabled(GL_CULL_FACE),blend=glIsEnabled(GL_BLEND);
         boolean depthMask=glGetBoolean(GL_DEPTH_WRITEMASK);int depthFunc=glGetInteger(GL_DEPTH_FUNC);
+        boolean clipEnabled=glIsEnabled(GL_CLIP_DISTANCE0);
+        boolean needsClip=parentClip!=null;
         try {
+            // A caller may already use clip distance 0. Only nested tiles have a valid parent plane.
+            if(clipEnabled!=needsClip)set(GL_CLIP_DISTANCE0,needsClip);
             FloatBuffer vertices=vertices(Math.multiplyExact(surfaces.size(),24),persistent);
             for(MirrorGeometry surface:surfaces) {
                 surface.writeCorners(corners);
@@ -256,7 +277,7 @@ public final class GlMirrorComposite implements AutoCloseable {
                     double cy=viewProjection[1]*x+viewProjection[5]*y+viewProjection[9]*z+viewProjection[13];
                     double cz=viewProjection[2]*x+viewProjection[6]*y+viewProjection[10]*z+viewProjection[14];
                     double cw=viewProjection[3]*x+viewProjection[7]*y+viewProjection[11]*z+viewProjection[15];
-                    vertices.put((float)cx).put((float)cy).put((float)(cz-cw*.00001)).put((float)cw);
+                    vertices.put((float)cx).put((float)cy).put((float)(cz-cw*DEPTH_BIAS)).put((float)cw);
                 }
             }
             vertices.flip();glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDepthMask(false);glDisable(GL_CULL_FACE);glDisable(GL_BLEND);
@@ -270,12 +291,15 @@ public final class GlMirrorComposite implements AutoCloseable {
                 active=warped;
             }
             glUseProgram(active);
+            if(parentClip!=null)
+                glUniform4f(glGetUniformLocation(active,"ParentPlane"),parentClip[0],parentClip[1],
+                        parentClip[2],parentClip[3]);
             if(screen!=null || warp!=null)
                 glUniformMatrix4fv(glGetUniformLocation(active,"Warp"),false,warp==null?IDENTITY:warp);
             if(screen!=null) {
                 glUniformMatrix4fv(glGetUniformLocation(active,"VP"),false,screen);
                 glUniformMatrix4fv(glGetUniformLocation(active,"Inv"),false,MirrorMatrices.inverse(screen));
-                glUniform3f(glGetUniformLocation(active,"N"),normal.nx,normal.ny,normal.nz);
+                glUniform3f(glGetUniformLocation(active,"N"),(float)normal.worldNx,(float)normal.worldNy,(float)normal.worldNz);
                 glUniform1i(glGetUniformLocation(active,"Scene"),1);
                 glUniform1i(glGetUniformLocation(active,"Depth"),2);
             }
@@ -289,6 +313,7 @@ public final class GlMirrorComposite implements AutoCloseable {
             glBindTexture(GL_TEXTURE_2D,texture);glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,vbo);glBufferData(GL_ARRAY_BUFFER,vertices,GL_STREAM_DRAW);
             glDrawArrays(GL_TRIANGLES,0,Math.multiplyExact(surfaces.size(),6));
         } finally {
+            if(clipEnabled!=needsClip)set(GL_CLIP_DISTANCE0,clipEnabled);
             glBindBuffer(GL_ARRAY_BUFFER,oldBuffer);glBindVertexArray(oldVao);glUseProgram(oldProgram);
             glBindTexture(GL_TEXTURE_2D,oldTexture);if(samplers)glBindSampler(0,oldSampler);glActiveTexture(oldActive);glDepthMask(depthMask);glDepthFunc(depthFunc);
             set(GL_DEPTH_TEST,depth);set(GL_CULL_FACE,cull);set(GL_BLEND,blend);
@@ -303,15 +328,17 @@ public final class GlMirrorComposite implements AutoCloseable {
             glVertexAttribPointer(0,4,GL_FLOAT,false,16,0L);glEnableVertexAttribArray(0);
         } finally { glBindBuffer(GL_ARRAY_BUFFER,oldBuffer);glBindVertexArray(oldVao); }
     }
+    private static final String TILE_VERTEX="#version 150\nin vec4 Position;uniform vec4 ParentPlane;";
+    private static final String TILE_POSITION="gl_Position=Position;gl_ClipDistance[0]=dot(Position,ParentPlane);}";
     private static int plainProgram() {
-        return link("#version 150\nin vec4 Position;void main(){gl_Position=Position;}",
+        return link(TILE_VERTEX+"void main(){"+TILE_POSITION,
                 "#version 150\nuniform sampler2D Reflection;uniform vec2 Size;out vec4 FragColor;void main(){FragColor=texture(Reflection,gl_FragCoord.xy/Size);}");
     }
     private static int shapedProgram() {
         // The two triangles always use corner order 012,023. Derive tile UV
         // in the shader without widening the persistent screen-space buffer.
-        return link("#version 150\nin vec4 Position;out vec2 uv;"+
-                "void main(){int i=gl_VertexID%6;uv=vec2(i==1||i==2||i==4,i==2||i>=4);gl_Position=Position;}",
+        return link(TILE_VERTEX+"out vec2 uv;"+
+                "void main(){int i=gl_VertexID%6;uv=vec2(i==1||i==2||i==4,i==2||i>=4);"+TILE_POSITION,
                 "#version 150\n"+
                 "uniform sampler2D Reflection;uniform vec2 Size;uniform int Shape;uniform float Rim;"+
                 "uniform vec3 Metal;in vec2 uv;out vec4 FragColor;"+
