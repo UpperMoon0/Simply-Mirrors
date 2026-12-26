@@ -58,12 +58,14 @@ public final class MirrorRenderer {
         if(frame++%20==0)cached=find(mc.level,eye);
         float[] view=array(mainViewMatrix),proj=array(mainProjectionMatrix);
         MirrorTemporalHistory.Frame priorFrame=TEMPORAL.advance(view,proj,eye.x,eye.y,eye.z);
-        if(cached.isEmpty()||failed)return;
+        if(failed)return;
+        List<MirrorSurface> candidates=SableMirrors.collect(mc.level,eye,cached);
+        if(candidates.isEmpty())return;
         RenderTarget main=mc.getMainRenderTarget();
         BlockPos.MutableBlockPos queryPos=new BlockPos.MutableBlockPos();
         MirrorOptions settings=MirrorOptions.read();
         if(settings!=options) { PLAN.reset();releaseTargets();options=settings; }
-        List<ReflectionPlan.Step> steps=PLAN.build(cached,s -> {
+        List<ReflectionPlan.Step> steps=PLAN.build(candidates,s -> {
                     if(settings.finish(s).disabled())return false;
                     BlockState state=mc.level.getBlockState(queryPos.set(s.x,s.y,s.z));
                     return state.getBlock() instanceof MirrorBlock
@@ -126,7 +128,7 @@ public final class MirrorRenderer {
                 Vec3 reflectedEye=new Vec3(reflected[0],reflected[1],reflected[2]);
                 Matrix4f reflectedView=matrix(pass.view);
                 boolean shaders=ShaderReflection.enabled();
-                Matrix4f projection=shaders?matrix(proj):matrix(MirrorMatrices.oblique(proj,array(reflectedView),surface.nx,surface.ny,surface.nz,
+                Matrix4f projection=shaders?matrix(proj):matrix(MirrorMatrices.oblique(proj,array(reflectedView),surface.worldNx,surface.worldNy,surface.worldNz,
                     surface.cx-reflected[0],surface.cy-reflected[1],surface.cz-reflected[2],false));
                 if(pass.hasChildren())depthVP[depth]=MirrorMatrices.multiply(array(projection),pass.view);
                 Camera virtual=new Camera();virtual.setup(mc.level,mc.getCameraEntity(),true,false,partial);
@@ -145,7 +147,7 @@ public final class MirrorRenderer {
                     RenderSystem.depthMask(true);
                     target.setClearColor(0.615f,0.718f,0.792f,1);target.clear(Minecraft.ON_OSX);target.bindWrite(true);
                     clipped=ReflectionScissor.begin(vp,viewer[0],viewer[1],viewer[2],main.width,main.height,surfaces);
-                    if(shaders)ShaderReflection.begin(proj,array(reflectedView),surface.nx,surface.ny,surface.nz,surface.cx-reflected[0],surface.cy-reflected[1],surface.cz-reflected[2],virtual,view,new double[]{eye.x,eye.y,eye.z},reflected,pass.history(priorFrame));
+                    if(shaders)ShaderReflection.begin(proj,array(reflectedView),surface.worldNx,surface.worldNy,surface.worldNz,surface.cx-reflected[0],surface.cy-reflected[1],surface.cz-reflected[2],virtual,view,new double[]{eye.x,eye.y,eye.z},reflected,pass.history(priorFrame));
                     RenderSystem.setProjectionMatrix(projection,com.mojang.blaze3d.vertex.VertexSorting.DISTANCE_TO_ORIGIN);glFrontFace((depth&1)==0?GL_CW:GL_CCW);
                     // Vanilla camera-cube fitting can loop forever with an oblique near plane.
                     // Cull conservatively with perspective; retain oblique projection for drawing.
@@ -173,7 +175,7 @@ public final class MirrorRenderer {
         double[] clip=MirrorMatrices.transform(vp,s.cx-eye.x,s.cy-eye.y,s.cz-eye.z,1);
         return clip[3]>.01&&Math.abs(clip[0])<clip[3]+1.5&&Math.abs(clip[1])<clip[3]+1.5;
     }
-    private static double distance(MirrorSurface s,Vec3 eye) { double x=s.cx-eye.x,y=s.cy-eye.y,z=s.cz-eye.z;return x*x+y*y+z*z; }
+    static double distance(MirrorSurface s,Vec3 eye) { double x=s.cx-eye.x,y=s.cy-eye.y,z=s.cz-eye.z;return x*x+y*y+z*z; }
     private static List<MirrorSurface> find(Level level,Vec3 eye) {
         List<MirrorSurface> surfaces=new ArrayList<>();int cx=(int)Math.floor(eye.x/16),cz=(int)Math.floor(eye.z/16);
         for(int x=cx-2;x<=cx+2;x++)for(int z=cz-2;z<=cz+2;z++) {
@@ -189,7 +191,7 @@ public final class MirrorRenderer {
         return surfaces;
     }
     public static void release() {
-        releaseTargets();PLAN.reset();redirect=null;cached.clear();lastLevel=null;frame=0;failed=false;TEMPORAL.reset();COMPOSITE.close();GlTextureSnapshot.releaseScratch();
+        releaseTargets();PLAN.reset();SableMirrors.reset();redirect=null;cached.clear();lastLevel=null;frame=0;failed=false;TEMPORAL.reset();COMPOSITE.close();GlTextureSnapshot.releaseScratch();
     }
     private static float[] array(Matrix4f matrix) { return matrix.get(new float[16]); }
     private static Matrix4f matrix(float[] values) { return new Matrix4f().set(values); }

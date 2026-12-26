@@ -40,10 +40,18 @@ public final class ReflectionPlan {
             this.parent=parent;depth=parent.depth+1;faces=group.faces;
             MirrorSurface s=faces.get(0);
             eye=s.plane().reflectPoint(parent.eye[0],parent.eye[1],parent.eye[2]);
-            view=MirrorMatrices.multiply(parent.view,ReflectionTransform.matrix(s.nx,s.ny,s.nz));
+            view=MirrorMatrices.multiply(parent.view,ReflectionTransform.matrix(s.worldNx,s.worldNy,s.worldNz));
             vp=MirrorMatrices.multiply(projection,view);
-            yaw=s.ny!=0?parent.yaw:s.nz!=0?180-parent.yaw:-parent.yaw;
-            pitch=s.ny!=0?-parent.pitch:parent.pitch;
+            if(s.moving()) {
+                double y=Math.toRadians(parent.yaw),p=Math.toRadians(parent.pitch);
+                double[] look=ReflectionTransform.reflectVector(-Math.sin(y)*Math.cos(p),-Math.sin(p),
+                        Math.cos(y)*Math.cos(p),s.worldNx,s.worldNy,s.worldNz);
+                yaw=(float)Math.toDegrees(Math.atan2(-look[0],look[2]));
+                pitch=(float)Math.toDegrees(Math.atan2(-look[1],Math.hypot(look[0],look[2])));
+            } else {
+                yaw=s.ny!=0?parent.yaw:s.nz!=0?180-parent.yaw:-parent.yaw;
+                pitch=s.ny!=0?-parent.pitch:parent.pitch;
+            }
             aperture=group.bounds;
         }
         public MirrorTemporalHistory.Pose history(MirrorTemporalHistory.Frame prior) {
@@ -66,8 +74,7 @@ public final class ReflectionPlan {
         }
     }
 
-    // Cache only the CPU visibility plan. Animated content and GPU history
-    // are drawn fresh even when the camera is completely stationary.
+    // CPU visibility caching is independent of GPU image reuse.
     private List<MirrorSurface> source;
     private View root;
     private float[] projection;

@@ -220,7 +220,7 @@ public final class GlMirrorComposite implements AutoCloseable {
     }
     /** Merge adjacent unit faces into exact rectangle coverage; retain the full-resolution texture. */
     public void drawMergedBatch(int texture,int width,int height,float[] viewProjection,double eyeX,double eyeY,double eyeZ,List<MirrorSurface> surfaces) {
-        if(surfaces.size()<16) {
+        if(surfaces.size()<16 || surfaces.get(0).moving()) {
             drawGeometry(texture,width,height,viewProjection,eyeX,eyeY,eyeZ,surfaces,true,null);
         } else {
             String key=surfaces.get(0).planeKey();
@@ -275,7 +275,7 @@ public final class GlMirrorComposite implements AutoCloseable {
             if(screen!=null) {
                 glUniformMatrix4fv(glGetUniformLocation(active,"VP"),false,screen);
                 glUniformMatrix4fv(glGetUniformLocation(active,"Inv"),false,MirrorMatrices.inverse(screen));
-                glUniform3f(glGetUniformLocation(active,"N"),normal.nx,normal.ny,normal.nz);
+                glUniform3f(glGetUniformLocation(active,"N"),(float)normal.worldNx,(float)normal.worldNy,(float)normal.worldNz);
                 glUniform1i(glGetUniformLocation(active,"Scene"),1);
                 glUniform1i(glGetUniformLocation(active,"Depth"),2);
             }

@@ -29,7 +29,7 @@ public final class MirrorTemporalHistory {
         /** Compute historical reflected pose for this exact static plane. */
         public Pose reflect(MirrorSurface surface) {
             float[] reflectedView=MirrorMatrices.multiply(view,
-                    ReflectionTransform.matrix(surface.nx,surface.ny,surface.nz));
+                    ReflectionTransform.matrix(surface.worldNx,surface.worldNy,surface.worldNz));
             double[] eye=surface.plane().reflectPoint(x,y,z);
             return new Pose(reflectedView,projection.clone(),new double[]{x,y,z},eye,valid);
         }
@@ -41,7 +41,7 @@ public final class MirrorTemporalHistory {
         public final boolean valid;
         /** Reflect the previous virtual camera through the complete current path. */
         public Pose reflect(MirrorSurface s) {
-            return new Pose(MirrorMatrices.multiply(view,ReflectionTransform.matrix(s.nx,s.ny,s.nz)),
+            return new Pose(MirrorMatrices.multiply(view,ReflectionTransform.matrix(s.worldNx,s.worldNy,s.worldNz)),
                     projection,mainEye,s.plane().reflectPoint(eye[0],eye[1],eye[2]),valid);
         }
         private Pose(float[] view,float[] projection,double[] mainEye,double[] eye,boolean valid) {

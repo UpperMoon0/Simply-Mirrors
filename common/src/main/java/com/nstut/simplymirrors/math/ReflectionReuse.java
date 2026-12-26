@@ -22,7 +22,7 @@ public final class ReflectionReuse {
     public boolean begin(List<ReflectionPlan.Step> steps,MirrorOptions options,int frame,
                          long gameTick,boolean shaders,float[] proj) {
         warp=null;
-        if(steps.size()!=2 || !(options.cache||options.reproject||options.lod) ||
+        if(steps.size()!=2 || steps.get(0).camera.faces.get(0).moving() || !(options.cache||options.reproject||options.lod) ||
                 !options.plainView(steps.get(0).camera.faces)) {
             reset();
             return false;
