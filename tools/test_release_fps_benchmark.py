@@ -33,6 +33,16 @@ class NativeGraphicsSecurityTests(unittest.TestCase):
 
 
 class ReleaseFixtureTests(unittest.TestCase):
+    def test_profiles_override_all_renderer_defaults(self):
+        keys = ("cache", "reproject", "lod", "hybrid")
+        expected = ("0000", "1100", "0010", "0001", "1111")
+        self.assertEqual(len(expected), len(release_fps_benchmark.PROFILES))
+        for profile, flags in zip(release_fps_benchmark.PROFILES, expected):
+            with self.subTest(profile=profile):
+                lines = release_fps_benchmark.profile_settings(profile).splitlines()
+                self.assertEqual(lines, [key + ("=true" if flag == "1" else "=false")
+                                         for key, flag in zip(keys, flags)])
+
     def test_benchmark_holds_gpu_lane_through_failure(self):
         with (patch.object(release_fps_benchmark, "exclusive_graphics_lane") as lock,
               patch.object(release_fps_benchmark, "run_benchmark") as run):

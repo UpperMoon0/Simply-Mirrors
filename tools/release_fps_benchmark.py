@@ -311,6 +311,15 @@ def main(argv=None):
         return run_benchmark(argv)
 
 
+PROFILE_KEYS = ("cache", "reproject", "lod", "hybrid")
+PROFILES = ((), ("cache", "reproject"), ("lod",), ("hybrid",), PROFILE_KEYS)
+
+
+def profile_settings(enabled):
+    # Missing keys would inherit the defaults of whichever binary is under test.
+    return "".join(f"{key}={str(key in enabled).lower()}\n" for key in PROFILE_KEYS)
+
+
 def run_benchmark(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", choices=["forge-1.20.1"], default="forge-1.20.1")
@@ -334,7 +343,7 @@ def run_benchmark(argv=None):
     if args.paired_yaw and (args.research_matrix or args.expanded_scenes or not args.input_mod_jar
                             or (args.width,args.height)!=(1920,1080) or args.without_shaders):
         parser.error("Paired yaw requires a 1080p shader binary run with its own scene set")
-    profiles = [(), ("cache","reproject"), ("lod",), ("hybrid",), ("cache","reproject","lod","hybrid")]
+    profiles = PROFILES
     if args.research_matrix:
         if not args.input_mod_jar or args.expanded_scenes:
             parser.error("Research matrix requires a candidate JAR and its own scene set")
@@ -374,7 +383,7 @@ def run_benchmark(argv=None):
                 (client / "paired-reuse.flag").touch()
                 (client / "config").mkdir(exist_ok=True)
                 (client / "config" / "simplymirrors.properties").write_text(
-                    "cache=true\nreproject=true\nlod=false\nhybrid=false\n", encoding="ascii")
+                    profile_settings(("cache", "reproject")), encoding="ascii")
         pack = None
         if not args.without_shaders:
             _, pack = prepare(args.target, args.shader_cache.resolve())
@@ -543,7 +552,7 @@ def run_benchmark(argv=None):
             if args.research_matrix:
                 profile = profiles[round_index]
                 (client / "config" / "simplymirrors.properties").write_text(
-                    "".join(f"{key}=true\n" for key in profile), encoding="ascii")
+                    profile_settings(profile), encoding="ascii")
                 print("RESEARCH_PROFILE", profile, flush=True)
             order = cases if round_index % 2 == 0 else list(reversed(cases))
             for kind, label in order:
