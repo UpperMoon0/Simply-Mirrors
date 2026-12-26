@@ -132,6 +132,7 @@ public final class GlMirrorComposite implements AutoCloseable {
     }
 
     /** Snapshot before compositing. Never sample a live draw attachment. */
+    private static final double DEPTH_BIAS=.00001;
     private float[] parentClip;
 
     // Iris preserves the original projection. Clip the nested tile without changing its depth.
@@ -140,6 +141,8 @@ public final class GlMirrorComposite implements AutoCloseable {
         boolean enabled=glIsEnabled(GL_CLIP_DISTANCE0);
         parentClip=MirrorMatrices.clipPlane(vp,parent.worldNx,parent.worldNy,parent.worldNz,
                 parent.cx-x,parent.cy-y,parent.cz-z);
+        // The vertex buffer subtracts w * DEPTH_BIAS from z. Undo that shift for clipping only.
+        parentClip[3]+=(float)(parentClip[2]*DEPTH_BIAS);
         try {
             glEnable(GL_CLIP_DISTANCE0);
             drawMergedBatch(texture,w,h,vp,x,y,z,faces,options);
@@ -273,7 +276,7 @@ public final class GlMirrorComposite implements AutoCloseable {
                     double cy=viewProjection[1]*x+viewProjection[5]*y+viewProjection[9]*z+viewProjection[13];
                     double cz=viewProjection[2]*x+viewProjection[6]*y+viewProjection[10]*z+viewProjection[14];
                     double cw=viewProjection[3]*x+viewProjection[7]*y+viewProjection[11]*z+viewProjection[15];
-                    vertices.put((float)cx).put((float)cy).put((float)(cz-cw*.00001)).put((float)cw);
+                    vertices.put((float)cx).put((float)cy).put((float)(cz-cw*DEPTH_BIAS)).put((float)cw);
                 }
             }
             vertices.flip();glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDepthMask(false);glDisable(GL_CULL_FACE);glDisable(GL_BLEND);

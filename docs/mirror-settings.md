@@ -35,7 +35,7 @@ tile.14.64.-5=off
 
 The three numbers after `tile` are block X, Y and Z. Use whole numbers without leading zeros. For example, `tile.12.64.-5` targets the block at X 12, Y 64, Z âˆ’5. A tile setting replaces the entire default finish for that block. Use `plain`, `oval`, `arch`, `diamond`, `octagon` or `off`. The optional rim width is a fraction of the tile width from 0 to 0.45. The last value is a six-digit RGB color without a leading hash. Specify a nonzero rim width before the color to make it visible. The default rim color is `c0a472`. Use `off` to show the block texture without a reflection.
 
-On Sable structures, use the block coordinates in the structure’s plot. Moving or rotating the structure keeps those coordinates fixed. A setting for the block’s original world position may stop applying when you assemble the structure.
+On Sable structures, use the block coordinates in the structure's plot. Moving or rotating the structure keeps those coordinates fixed. A setting for the block's original world position may stop applying when you assemble the structure.
 
 A finish applies to all six faces of one block. Uncovered corners show the mirror block underneath. These are local visual choices. Other players keep their own settings, and block collision and drops stay the same. Coordinate overrides currently apply at those coordinates in every world and dimension in this instance.
 

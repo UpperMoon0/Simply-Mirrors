@@ -92,6 +92,14 @@ public final class MirrorCompositeGlBenchmark {
                 throw new AssertionError("Nested tile crosses its parent clip plane");
         }
         glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        // A biased depth at 30 blocks would move the clipping boundary by about 0.09 blocks.
+        float[] distant={1,0,0,0,0,1,0,0,0,0,1,1,0,0,-.1f,0};
+        MirrorSurface limit=new MirrorSurface(faces.get(0),"parent",new double[]{.5,.5,29.95},
+                new double[]{0,0,1},new double[12]);
+        composite.drawClipped(texture,WIDTH,HEIGHT,distant,.5,.5,0,
+                Collections.singletonList(new MirrorSurface(0,0,30,0,0,-1)),plain,limit);
+        if(pixel(320,320)==0)throw new AssertionError("Depth bias changed portal clipping");
+        glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         id[12]=.25f;
         composite.drawView(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,plain,id,false);
         if(pixel(320,320)==before || pixel(240,320)!=before)throw new AssertionError("History ray mapping");
