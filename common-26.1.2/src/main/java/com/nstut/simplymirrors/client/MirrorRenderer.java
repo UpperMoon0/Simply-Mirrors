@@ -144,7 +144,7 @@ public final class MirrorRenderer {
                         if(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Mirror composite framebuffer incomplete");
                         glViewport(0,0,main.width,main.height);
                         COMPOSITE.drawView(((GlTexture)target.getColorTexture()).glId(),main.width,main.height,parentVP,viewer[0],viewer[1],viewer[2],surfaces,settings,REUSE.warp,
-                                steps.size()==2 && settings.hybrid && settings.isPlain() && !RenderSystem.getDevice().isZZeroToOne());
+                                steps.size()==2 && settings.hybrid && settings.plainView(surfaces) && !RenderSystem.getDevice().isZZeroToOne());
                     } finally { glBindFramebuffer(GL_DRAW_FRAMEBUFFER,oldDraw); }
                     if(depth==0)completedPasses++;else nestedPasses++;
                     continue;

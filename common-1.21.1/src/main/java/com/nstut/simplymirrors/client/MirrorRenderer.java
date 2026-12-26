@@ -104,10 +104,10 @@ public final class MirrorRenderer {
                 if(step.composite) {
                     RenderTarget destination=depth==0?main:targets[depth-1];
                     float[] parentVP=depth==0?vp:depthVP[depth-1];
-                    if(depth!=0)destination.bindWrite(true);
+                    if(depth!=0 || reuse)destination.bindWrite(true);
                     COMPOSITE.drawView(target.getColorTextureId(),main.width,main.height,
                             parentVP,viewer[0],viewer[1],viewer[2],surfaces,settings,REUSE.warp,
-                            steps.size()==2 && settings.hybrid && settings.isPlain());
+                            steps.size()==2 && settings.hybrid && settings.plainView(surfaces));
                     if(depth!=0)main.bindWrite(true);
                     if(depth==0)completedPasses++;else nestedPasses++;
                     continue;

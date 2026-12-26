@@ -516,6 +516,10 @@ def gpu_profile_lines(text: str) -> list[str]:
 
 
 def main():
+    # Help must remain available while a test client owns the graphics lane.
+    if sys.argv[1:] in (["--help"], ["-h"]):
+        visual_parser().print_help()
+        return
     # The native GPU FPS experiment is a separate centrally reviewed Jenkins
     # tier. Never couple six benchmark client launches to a routine shader
     # visual smoke test: that caused repeated work on every PR commit.
@@ -528,7 +532,7 @@ def main():
     finally:
         signal.signal(signal.SIGTERM,previous)
 
-def run_visual():
+def visual_parser():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument("--target",choices=TARGETS,required=True)
     parser.add_argument("--combined-visual",action="store_true",help="Run vanilla and shader clients against one disposable server")
     parser.add_argument("--shaders",action="store_true",help="Enable and verify the locked Complementary shader stack")
@@ -551,6 +555,11 @@ def run_visual():
                         help="Copy one optional rendering/modpack JAR into the isolated client only (repeatable)")
 
     parser.add_argument("--recursive", action="store_true", help="Require an indirect view of a gold marker in a second mirror")
+    return parser
+
+
+def run_visual():
+    parser=visual_parser()
     args=parser.parse_args()
     if args.combined_visual and args.shaders:
         parser.error("--combined-visual and --shaders are mutually exclusive")

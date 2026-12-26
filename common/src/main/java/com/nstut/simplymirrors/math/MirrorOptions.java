@@ -31,19 +31,39 @@ public final class MirrorOptions {
     private static long checked,stamp=-1;
     private static MirrorOptions current=new MirrorOptions(new Properties());
     public MirrorOptions(Properties p) {
-        cache=Boolean.parseBoolean(p.getProperty("cache","false").trim());
-        reproject=Boolean.parseBoolean(p.getProperty("reproject","false").trim());
-        lod=Boolean.parseBoolean(p.getProperty("lod","false").trim());
-        hybrid=Boolean.parseBoolean(p.getProperty("hybrid","false").trim());
-        occlusion=Boolean.parseBoolean(p.getProperty("occlusion","false").trim());
+        cache=flag(p,"cache");
+        reproject=flag(p,"reproject");
+        lod=flag(p,"lod");
+        hybrid=flag(p,"hybrid");
+        occlusion=flag(p,"occlusion");
         planes=number(p,"planes",6,12);
         depth=number(p,"depth",2,ReflectionPlan.MAX_DEPTH);
         budget=number(p,"extraPasses",4,12);
         finish=new Finish(p.getProperty("finish","plain"));
-        for(String key:p.stringPropertyNames())if(key.startsWith("tile."))
+        for(String key:p.stringPropertyNames())if(key.startsWith("tile.")) {
+            String[] parts=key.split("\\.",-1);
+            if(parts.length!=4)throw new IllegalArgumentException(key);
+            for(int i=1;i<=3;i++)
+                if(!Integer.toString(Integer.parseInt(parts[i])).equals(parts[i]))
+                    throw new IllegalArgumentException(key);
             overrides.put(key,new Finish(p.getProperty(key)));
+        }
+    }
+    private static boolean flag(Properties p,String key) {
+        String value=p.getProperty(key,"false").trim();
+        if("true".equalsIgnoreCase(value))return true;
+        if("false".equalsIgnoreCase(value))return false;
+        throw new IllegalArgumentException(key);
     }
     public boolean isPlain() { return finish.shape==0 && finish.rim==0 && overrides.isEmpty(); }
+    public boolean plainView(List<MirrorSurface> faces) {
+        if(isPlain())return true;
+        for(MirrorSurface face:faces) {
+            Finish f=finish(face);
+            if(f.shape!=0 || f.rim!=0)return false;
+        }
+        return true;
+    }
     public Finish finish(MirrorSurface s) {
         if(overrides.isEmpty())return finish;
         return overrides.getOrDefault("tile."+s.x+"."+s.y+"."+s.z,finish);

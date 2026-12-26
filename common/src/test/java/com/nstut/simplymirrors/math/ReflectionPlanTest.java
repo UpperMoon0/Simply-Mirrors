@@ -122,4 +122,38 @@ public class ReflectionPlanTest {
         assertFalse(reuse.begin(one,options,5,1,false,P));
         assertFalse(reuse.begin(one,new MirrorOptions(new Properties()),6,1,false,P));
     }
+
+    @Test public void unrelatedTileDoesNotDisablePlainViewReuse() {
+        Properties p=new Properties();
+        p.setProperty("cache","true");
+        p.setProperty("tile.0.0.-3","diamond");
+        MirrorOptions settings=new MirrorOptions(p);
+        assertTrue(settings.plainView(Collections.singletonList(A)));
+        assertFalse(settings.plainView(Collections.singletonList(B)));
+        ReflectionReuse reuse=new ReflectionReuse();
+        List<ReflectionPlan.Step> one=plan(Collections.singletonList(A),2,4);
+        assertFalse(reuse.begin(one,settings,1,1,false,P));
+        assertTrue(reuse.begin(one,settings,2,1,false,P));
+        p.setProperty("tile.0.0.2","plain .1 ff00ff");
+        assertFalse(reuse.begin(one,new MirrorOptions(p),3,1,false,P));
+        p.setProperty("cache","typo");
+        assertThrows(IllegalArgumentException.class,()->new MirrorOptions(p));
+        p.setProperty("cache","false");
+        p.setProperty("tile.0.0","arch");
+        assertThrows(IllegalArgumentException.class,()->new MirrorOptions(p));
+    }
+
+    @Test public void viewBobbingMustNotWarpDisoccludedPixels() {
+        Properties p=new Properties();p.setProperty("reproject","true");
+        MirrorOptions options=new MirrorOptions(p);
+        ReflectionReuse reuse=new ReflectionReuse();
+        List<MirrorSurface> faces=Collections.singletonList(A);
+        List<ReflectionPlan.Step> original=plan(faces,2,4);
+        float[] bob=I.clone();bob[13]=.02f;
+        List<ReflectionPlan.Step> moved=planner.build(faces,s->true,bob,P,.5,.5,0,0,0,1280,720,6,2,4);
+        assertFalse(reuse.begin(original,options,1,1,true,P));
+        assertFalse(reuse.begin(moved,options,2,1,true,P));
+        assertFalse(reuse.begin(original,options,3,1,true,P));
+        assertNull(reuse.warp);
+    }
 }

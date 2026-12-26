@@ -22,7 +22,8 @@ public final class ReflectionReuse {
     public boolean begin(List<ReflectionPlan.Step> steps,MirrorOptions options,int frame,
                          long gameTick,boolean shaders,float[] proj) {
         warp=null;
-        if(steps.size()!=2 || !options.isPlain() || !(options.cache||options.reproject||options.lod)) {
+        if(steps.size()!=2 || !(options.cache||options.reproject||options.lod) ||
+                !options.plainView(steps.get(0).camera.faces)) {
             reset();
             return false;
         }
@@ -36,7 +37,8 @@ public final class ReflectionReuse {
                 Arrays.equals(now.eye,previous.eye) && now.faces.equals(previous.faces)) {
             boolean still=Arrays.equals(now.view,previous.view);
             if(still && (options.cache||adaptive)) { hits++;return true; }
-            if(!still && options.reproject && covered(previous)) {
+            if(!still && options.reproject && centered(previous.parent.view) &&
+                    centered(now.parent.view) && covered(previous)) {
                 // For a fixed optical center the map between rays is independent
                 // of depth. Translation would expose holes, so redraw instead.
                 warp=MirrorMatrices.multiply(previous.parent.vp,MirrorMatrices.inverse(now.parent.vp));
@@ -46,6 +48,12 @@ public final class ReflectionReuse {
         previous=now;shader=shaders;tick=gameTick;freshFrame=frame;
         projection=proj.clone();draws++;
         return false;
+    }
+
+    // View bobbing can translate the optical center even with an unchanged game eye.
+    // A rotation of a view with a nonzero translation also changes that center.
+    private static boolean centered(float[] view) {
+        return view[12]==0 && view[13]==0 && view[14]==0;
     }
 
     private static boolean covered(ReflectionPlan.View old) {

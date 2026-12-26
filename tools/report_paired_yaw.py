@@ -59,7 +59,10 @@ def load_run(tag, digest):
                 raise ValueError("Reuse inactive or wrong profile")
         results[name] = {k:row[k] for k in ("samples","averageFps","p50FrameMs","p95FrameMs",
             "p99FrameMs","staticHits","turnHits","hybridFrames","glError","reflectionPasses") if k in row}
-        if row["averageFps"] != data["stages"][name]["medianAvgFps"]:
+        stage = data["stages"][name]
+        if any(row[k] != stage[m] for k, m in (
+                ("averageFps", "medianAvgFps"), ("p95FrameMs", "medianP95FrameMs"),
+                ("p99FrameMs", "medianP99FrameMs"), ("p50FrameMs", "medianP50FrameMs"))):
             raise ValueError("Scene and summary differ")
     return env, mode, raw, data, results
 
@@ -83,11 +86,12 @@ def audit(tags, digest):
         images = {name:image_delta([a[0],b[0]],number) for number,name in CASES if number!=7}
         difference = {name:{k:change(a[2][name][k],b[2][name][k])
                              for k in ("averageFps","p95FrameMs","p99FrameMs")} for _,name in CASES}
-        reason = None
+        bad_images = [name for name, image in images.items() if not image["passed"]]
+        reason = "Image mismatch: " + ", ".join(bad_images) if bad_images else None
         try:
             assert_stable_pair(a[1],b[1],accepted)
         except UnstableBenchmarkError as exc:
-            reason = str(exc)
+            reason = f"{reason}. {exc}" if reason else str(exc)
         if not reason:
             accepted.append(dict(control=fps_values(a[1]),trial=fps_values(b[1])))
         pairs.append(dict(order=list(arms), release=a[2], reuse=b[2], changePct=difference,
@@ -119,3 +123,7 @@ if __name__=="__main__":
     args.output.write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8")
     for pair in result["pairs"]:
         print(pair["instability"],pair["changePct"],pair["images"])
+    if any(not img["passed"] for pair in result["pairs"] for img in pair["images"].values()):
+        raise SystemExit("Image mismatch. Inspect captures before interpreting throughput.")
+    if result["stablePairs"] < 3:
+        raise SystemExit("Insufficient stable pairs for qualification.")
