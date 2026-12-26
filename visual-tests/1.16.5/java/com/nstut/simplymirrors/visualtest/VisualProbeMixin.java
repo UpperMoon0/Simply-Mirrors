@@ -20,6 +20,7 @@ public abstract class VisualProbeMixin {
     @Unique private int simplymirrors$frames;
     @Unique private int simplymirrors$mirrorFrames;
     @Unique private int simplymirrors$scene=-1,simplymirrors$sceneFrames;
+    @Unique private long simplymirrors$startNested;
     @Unique private long simplymirrors$startPasses;
     @Unique private boolean simplymirrors$captured;
     @Unique private boolean simplymirrors$done;
@@ -40,7 +41,7 @@ public abstract class VisualProbeMixin {
         int requested=VisualScene.index(mc.gameDirectory.toPath());
         if(requested<0)return;
         if(requested==6){simplymirrors$done=true;mc.stop();return;}
-        if(requested!=simplymirrors$scene){simplymirrors$scene=requested;simplymirrors$mirrorFrames=0;simplymirrors$sceneFrames=0;simplymirrors$startPasses=MirrorRenderer.completedPasses;simplymirrors$captured=false;}
+        if(requested!=simplymirrors$scene){simplymirrors$scene=requested;simplymirrors$mirrorFrames=0;simplymirrors$sceneFrames=0;simplymirrors$startNested=MirrorRenderer.nestedPasses;simplymirrors$startPasses=MirrorRenderer.completedPasses;simplymirrors$captured=false;}
         simplymirrors$sceneFrames++;
         // Report actual render-thread progress to the bounded Python watchdog.
         // All supported MC versions must emit this exact scene-scoped schema.
@@ -61,7 +62,7 @@ public abstract class VisualProbeMixin {
         boolean tab=false;for(CreativeModeTab t:CreativeModeTab.TABS)if(t!=null&&t.getDisplayName().getString().equals("Simply Mirrors"))tab=true;
         int error=glGetError();Path dir=mc.gameDirectory.toPath().resolve("visual-evidence");Files.createDirectories(dir);
         VisualCapture.save(mc.getMainRenderTarget().getColorTextureId(),mc.getMainRenderTarget().width,mc.getMainRenderTarget().height,dir.resolve("mirror-"+requested+".png"));
-        String json="{\"passes\":"+(MirrorRenderer.completedPasses-simplymirrors$startPasses)+",\"angleFrames\":"+simplymirrors$mirrorFrames+",\"glError\":"+error+",\"creativeTab\":"+tab+",\"shaderPackActive\":"+com.nstut.simplymirrors.visualsupport.ShaderProbe.active()+"}";
+        String json="{\"nestedPasses\":"+(MirrorRenderer.nestedPasses-simplymirrors$startNested)+",\"passes\":"+(MirrorRenderer.completedPasses-simplymirrors$startPasses)+",\"angleFrames\":"+simplymirrors$mirrorFrames+",\"glError\":"+error+",\"creativeTab\":"+tab+",\"shaderPackActive\":"+com.nstut.simplymirrors.visualsupport.ShaderProbe.active()+"}";
         Files.write(dir.resolve("result-"+requested+".json"),json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         System.out.println("SIMPLY_MIRRORS_VISUAL_RESULT "+requested+" "+json);simplymirrors$captured=true;
     }

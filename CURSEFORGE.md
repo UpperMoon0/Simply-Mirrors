@@ -18,7 +18,11 @@ Choose the file that matches your Minecraft version and mod loader. For multipla
 
 ## Performance tips
 
-Mirrors render within 32 blocks and show loaded terrain and entities. Up to six visible mirror planes can render at once. A large, flat mirror shares one view across its blocks. If your frame rate drops, try reducing the number of separate mirror planes visible at once. Mirrors cannot reflect each other recursively.
+Mirrors render within 32 blocks and show loaded terrain and entities. By default, up to six visible mirror planes can render at once. A large, flat mirror shares one view across its blocks. If your frame rate drops, try reducing the number of separate mirror planes visible at once. Facing mirrors reflect each other. By default, a reflection can contain two more reflections. Each extra view costs rendering time.
+
+## Customizing mirrors
+
+Use the [client settings](https://github.com/UpperMoon0/Simply-Mirrors/blob/main/docs/mirror-settings.md) to adjust reflection depth, limit how many views render each frame, or give individual tiles a colored rim and an oval, arched, diamond or octagonal outline. The underlying block stays a full cube.
 
 ## Feedback and credits
 

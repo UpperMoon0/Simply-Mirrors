@@ -33,7 +33,16 @@ public final class MirrorRenderer {
     public static long completedPasses;
     public static Matrix4fc reflectionProjection;
     public static final Matrix4f mainProjection=new Matrix4f();
-    private static TextureTarget target;
+    private static final TextureTarget[] targets=new TextureTarget[ReflectionPlan.MAX_DEPTH+1];
+    private static final ReflectionPlan PLAN=new ReflectionPlan();
+    private static MirrorOptions options;
+    public static long nestedPasses;
+    private static void releaseTargets() {
+        for(int i=0;i<targets.length;i++) {
+            if(targets[i]!=null)targets[i].destroyBuffers();
+            targets[i]=null;
+        }
+    }
     private static ProjectionMatrixBuffer projectionBuffer;
     private static final GlMirrorComposite COMPOSITE=new GlMirrorComposite();
     private static Level lastLevel;
@@ -61,20 +70,18 @@ public final class MirrorRenderer {
         float[] view=savedView.get(new float[16]),proj=renderedProjection.get(new float[16]);
         MirrorTemporalHistory.Frame priorFrame=TEMPORAL.advance(view,proj,eye.x,eye.y,eye.z);
         if(cached.isEmpty()||failed)return;
-        float[] vp=MirrorMatrices.multiply(proj,view);
-        Map<String,List<MirrorSurface>> groups=new LinkedHashMap<>();
-        cached.sort(Comparator.comparingDouble(s->distance(s,eye)));
         BlockPos.MutableBlockPos queryPos=new BlockPos.MutableBlockPos();
-        // Do not let nearer back-facing or off-screen tiles consume the visible budget.
-        List<MirrorSurface> selected=MirrorFaceSelector.select(cached,vp,eye.x,eye.y,eye.z,
-                MirrorFaceSelector.MAX_VISIBLE_FACES,s -> {
+        MirrorOptions settings=MirrorOptions.read();
+        if(settings!=options) { PLAN.reset();releaseTargets();options=settings; }
+        List<ReflectionPlan.Step> steps=PLAN.build(cached,s -> {
+                    if(settings.finish(s).disabled())return false;
                     BlockState state=mc.level.getBlockState(queryPos.set(s.x,s.y,s.z));
                     return state.getBlock() instanceof MirrorBlock
                         && !(mc.level.getBlockState(queryPos.set(s.x+s.nx,s.y+s.ny,s.z+s.nz)).getBlock() instanceof MirrorBlock);
-                });
-        for(MirrorSurface s:selected)
-            groups.computeIfAbsent(s.planeKey(),k->new ArrayList<>()).add(s);
-        if(groups.isEmpty())return;
+                },view,proj,eye.x,eye.y,eye.z,mc.gameRenderer.getMainCamera().yRot(),mc.gameRenderer.getMainCamera().xRot(),
+                main.width,main.height,settings.planes,settings.depth,settings.budget);
+        if(steps.isEmpty())return;
+        float[][] depthVP=new float[ReflectionPlan.MAX_DEPTH+1][];
         LevelRendererAccessor access=(LevelRendererAccessor)mc.levelRenderer;
         LevelRenderState state=access.simplymirrors$state();
         GpuBufferSlice savedProj=RenderSystem.getProjectionMatrixBuffer(),savedFog=RenderSystem.getShaderFog();
@@ -82,25 +89,62 @@ public final class MirrorRenderer {
         GpuBuffer savedGlobals=RenderSystem.getGlobalSettingsUniform();
         boolean oldSmartCull=mc.smartCull;
         boolean sodium=ShaderReflection.terrainRendererPresent();
-        int passes=0;
         var visible=mc.levelRenderer.getVisibleSections();
         var savedVisible=new ArrayList<>(visible);
         try {
-            if(target==null||target.width!=main.width||target.height!=main.height) {
-                if(target!=null)target.destroyBuffers();target=new TextureTarget("Simply Mirrors reflection",main.width,main.height,true);
-            }
+            if(targets[0]!=null && (targets[0].width!=main.width || targets[0].height!=main.height))releaseTargets();
             if(projectionBuffer==null)projectionBuffer=new ProjectionMatrixBuffer("Simply Mirrors projection");
-            for(List<MirrorSurface> surfaces:groups.values()) {
-                if(passes++>=6)break;
-                MirrorSurface s=surfaces.get(0);double[] reflected=s.plane().reflectPoint(eye.x,eye.y,eye.z);
+            if(settings.occlusion) {
+                int oldDraw=glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
+                if(compositeFbo==0)compositeFbo=glGenFramebuffers();
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER,compositeFbo);
+                try {
+                    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,((GlTexture)main.getColorTexture()).glId(),0);
+                    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,((GlTexture)main.getDepthTexture()).glId(),0);
+                    if(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Mirror composite framebuffer incomplete");
+                    glViewport(0,0,main.width,main.height);
+                    COMPOSITE.probe(steps,main.width,main.height);
+                } finally { glBindFramebuffer(GL_DRAW_FRAMEBUFFER,oldDraw); }
+            }
+            int rootIndex=0;
+            boolean hidden=false;
+            for(ReflectionPlan.Step step:steps) {
+                ReflectionPlan.View pass=step.camera;
+                int depth=pass.depth;
+                if(depth==0 && !step.composite)hidden=settings.occlusion && COMPOSITE.hidden(rootIndex++);
+                if(hidden)continue; // Skip the complete subtree, including its composites.
+                List<MirrorSurface> surfaces=pass.faces;
+                double[] viewer=pass.parent.eye;
+                float[] vp=pass.parent.vp;
+                if(targets[depth]==null)targets[depth]=new TextureTarget("Simply Mirrors reflection",main.width,main.height,true);
+                TextureTarget target=targets[depth];
+                if(step.composite) {
+                    RenderTarget destination=depth==0?main:targets[depth-1];
+                    float[] parentVP=depth==0?vp:depthVP[depth-1];
+                    int oldDraw=glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
+                    if(compositeFbo==0)compositeFbo=glGenFramebuffers();
+                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,compositeFbo);
+                    try {
+                        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,((GlTexture)destination.getColorTexture()).glId(),0);
+                        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,((GlTexture)destination.getDepthTexture()).glId(),0);
+                        if(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Mirror composite framebuffer incomplete");
+                        glViewport(0,0,main.width,main.height);
+                        COMPOSITE.drawMergedBatch(((GlTexture)target.getColorTexture()).glId(),main.width,main.height,parentVP,viewer[0],viewer[1],viewer[2],surfaces,settings);
+                    } finally { glBindFramebuffer(GL_DRAW_FRAMEBUFFER,oldDraw); }
+                    if(depth==0)completedPasses++;else nestedPasses++;
+                    continue;
+                }
+                MirrorSurface s=surfaces.get(0);
+                double[] reflected=pass.eye;
                 Vec3 reflectedEye=new Vec3(reflected[0],reflected[1],reflected[2]);
-                Matrix4f reflectedView=new Matrix4f().set(MirrorMatrices.multiply(view,ReflectionTransform.matrix(s.nx,s.ny,s.nz)));
+                Matrix4f reflectedView=new Matrix4f().set(pass.view);
                 boolean shaders=ShaderReflection.enabled();
                 Matrix4f projection=shaders?new Matrix4f(renderedProjection):new Matrix4f().set(MirrorMatrices.oblique(proj,reflectedView.get(new float[16]),s.nx,s.ny,s.nz,
                         s.cx-reflected[0],s.cy-reflected[1],s.cz-reflected[2],RenderSystem.getDevice().isZZeroToOne()));
+                depthVP[depth]=MirrorMatrices.multiply(projection.get(new float[16]),pass.view);
                 Camera virtual=new ReflectionCamera(reflectedView);virtual.setLevel(mc.level);virtual.setEntity(mc.getCameraEntity());virtual.update(delta);
                 CameraAccessor ca=(CameraAccessor)(Object)virtual;ca.simplymirrors$position(reflectedEye);
-                ca.simplymirrors$rotation(s.ny!=0?mc.gameRenderer.getMainCamera().yRot():s.nz!=0?180-mc.gameRenderer.getMainCamera().yRot():-mc.gameRenderer.getMainCamera().yRot(),s.ny!=0?-mc.gameRenderer.getMainCamera().xRot():mc.gameRenderer.getMainCamera().xRot());
+                ca.simplymirrors$rotation(pass.yaw,pass.pitch);
                 ca.simplymirrors$detached(true);virtual.tick();ca.simplymirrors$frustum(reflectedView,renderedProjection,reflectedEye);
                 if(sodium){
                     // Sodium owns its section lists; updating vanilla visibleSections alone has no effect.
@@ -122,10 +166,10 @@ public final class MirrorRenderer {
                 ReflectionScissor clipped=null;
                 try(GpuBuffer globals=globals(reflectedEye,main.width,main.height,mc,partial)) {
                     redirect=target;
-                    clipped=ReflectionScissor.begin(vp,eye.x,eye.y,eye.z,main.width,main.height,surfaces);
-                    if(shaders)ShaderReflection.begin(proj,reflectedView.get(new float[16]),s.nx,s.ny,s.nz,s.cx-reflected[0],s.cy-reflected[1],s.cz-reflected[2],virtual,view,new double[]{eye.x,eye.y,eye.z},reflected,priorFrame.reflect(s));
+                    clipped=ReflectionScissor.begin(vp,viewer[0],viewer[1],viewer[2],main.width,main.height,surfaces);
+                    if(shaders)ShaderReflection.begin(proj,reflectedView.get(new float[16]),s.nx,s.ny,s.nz,s.cx-reflected[0],s.cy-reflected[1],s.cz-reflected[2],virtual,view,new double[]{eye.x,eye.y,eye.z},reflected,pass.history(priorFrame));
                     RenderSystem.setGlobalSettingsUniform(globals);
-                    RenderSystem.setProjectionMatrix(projectionBuffer.getBuffer(projection),ProjectionType.PERSPECTIVE);glFrontFace(GL_CW);
+                    RenderSystem.setProjectionMatrix(projectionBuffer.getBuffer(projection),ProjectionType.PERSPECTIVE);glFrontFace((depth&1)==0?GL_CW:GL_CCW);
                     mc.levelRenderer.renderLevel(allocator,delta,false,state.cameraRenderState,reflectedView,fog,new Vector4f(color),sky,state.chunkSectionsToRender);
                 } finally {
                     // Even if restoring shader history or closing the scissor fails,
@@ -139,17 +183,6 @@ public final class MirrorRenderer {
                         RenderSystem.setGlobalSettingsUniform(savedGlobals);RenderSystem.setProjectionMatrix(savedProj,savedType);RenderSystem.setShaderFog(savedFog);
                     }
                 }
-                int oldDraw=glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
-                if(compositeFbo==0)compositeFbo=glGenFramebuffers();
-                glBindFramebuffer(GL_DRAW_FRAMEBUFFER,compositeFbo);
-                try {
-                    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,((GlTexture)main.getColorTexture()).glId(),0);
-                    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,((GlTexture)main.getDepthTexture()).glId(),0);
-                    if(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Mirror composite framebuffer incomplete");
-                    glViewport(0,0,main.width,main.height);
-                    COMPOSITE.drawMergedBatch(((GlTexture)target.getColorTexture()).glId(),main.width,main.height,vp,eye.x,eye.y,eye.z,surfaces);
-                    completedPasses++;
-                } finally { glBindFramebuffer(GL_DRAW_FRAMEBUFFER,oldDraw); }
             }
         } catch(RuntimeException exception) {
             failed=true;java.util.logging.Logger.getLogger("simply_mirrors").log(java.util.logging.Level.SEVERE,"Mirror reflection disabled for this world after a rendering error",exception);
@@ -193,7 +226,7 @@ public final class MirrorRenderer {
         out.sort(Comparator.comparingDouble(s->distance(s,eye)));return out;
     }
     public static void release() {
-        if(target!=null)target.destroyBuffers();target=null;if(projectionBuffer!=null)projectionBuffer.close();projectionBuffer=null;
+        releaseTargets();PLAN.reset();if(projectionBuffer!=null)projectionBuffer.close();projectionBuffer=null;
         if(compositeFbo!=0)glDeleteFramebuffers(compositeFbo);compositeFbo=0;COMPOSITE.close();TEMPORAL.reset();GlTextureSnapshot.releaseScratch();redirect=null;cached.clear();lastLevel=null;failed=false;frame=0;
     }
 }
