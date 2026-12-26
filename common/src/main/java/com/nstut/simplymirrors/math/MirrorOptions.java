@@ -24,13 +24,17 @@ public final class MirrorOptions {
         public boolean disabled() { return shape==5; }
     }
     public final int planes,depth,budget;
-    public final boolean occlusion;
+    public final boolean occlusion,cache,reproject,lod,hybrid;
     public final Finish finish;
     private final Map<String,Finish> overrides=new HashMap<>();
     private static final File FILE=new File("config/simplymirrors.properties");
     private static long checked,stamp=-1;
     private static MirrorOptions current=new MirrorOptions(new Properties());
     public MirrorOptions(Properties p) {
+        cache=Boolean.parseBoolean(p.getProperty("cache","false").trim());
+        reproject=Boolean.parseBoolean(p.getProperty("reproject","false").trim());
+        lod=Boolean.parseBoolean(p.getProperty("lod","false").trim());
+        hybrid=Boolean.parseBoolean(p.getProperty("hybrid","false").trim());
         occlusion=Boolean.parseBoolean(p.getProperty("occlusion","false").trim());
         planes=number(p,"planes",6,12);
         depth=number(p,"depth",2,ReflectionPlan.MAX_DEPTH);

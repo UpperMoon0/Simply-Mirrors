@@ -79,6 +79,12 @@ public final class MirrorCompositeGlBenchmark {
         }
         Properties props=new Properties();
         props.setProperty("finish","oval .12 ff0000");
+        float[] id={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+        MirrorOptions plain=new MirrorOptions(new java.util.Properties());
+        composite.drawView(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,plain,id,false);
+        composite.drawView(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,plain,id,true);
+        if(glGetError()!=GL_NO_ERROR || composite.hybridFrames==0)throw new AssertionError("Hybrid snapshot");
+        glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         composite.drawMergedBatch(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,new MirrorOptions(props));
         if(pixel(320,320)==0 || pixel(170,170)!=0 || (pixel(470,320)&0xffff)!=0 || pixel(470,320)==0)
             throw new AssertionError("Mirror outline or frame color");

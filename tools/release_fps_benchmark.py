@@ -326,7 +326,14 @@ def run_benchmark(argv=None):
     parser.add_argument("--input-mod-sha256", help="Expected published/attested SHA-256 for the input JAR")
     parser.add_argument("--expanded-scenes", action="store_true", help="Include independent planes and moving camera/actor")
     parser.add_argument("--without-shaders", action="store_true", help="Probe the matching vanilla renderer fixture")
+    parser.add_argument("--research-matrix", action="store_true",
+                        help="Experimental binary screen with short windows and rotating nine-tile camera")
     args = parser.parse_args(argv)
+    profiles = [(), ("cache","reproject"), ("lod",), ("hybrid",), ("cache","reproject","lod","hybrid")]
+    if args.research_matrix:
+        if not args.input_mod_jar or args.expanded_scenes:
+            parser.error("Research matrix requires a candidate JAR and its own scene set")
+        args.rounds = len(profiles)
     if bool(args.input_mod_jar) != bool(args.input_mod_sha256):
         parser.error("Supply both --input-mod-jar and --input-mod-sha256")
     cases = EXPANDED_CASES if args.expanded_scenes else CASES
@@ -353,6 +360,9 @@ def run_benchmark(argv=None):
     rcon = None
     success = False
     try:
+        if args.research_matrix:
+            (client / "reflection-research.flag").touch()
+            (client / "config").mkdir(exist_ok=True)
         pack = None
         if not args.without_shaders:
             _, pack = prepare(args.target, args.shader_cache.resolve())
@@ -516,6 +526,11 @@ def run_benchmark(argv=None):
                 print("FPS_DIAGNOSTIC_PROCESS_MEMORY_UNAVAILABLE " + type(exc).__name__, flush=True)
         results = []
         for round_index in range(args.rounds):
+            if args.research_matrix:
+                profile = profiles[round_index]
+                (client / "config" / "simplymirrors.properties").write_text(
+                    "".join(f"{key}=true\n" for key in profile), encoding="ascii")
+                print("RESEARCH_PROFILE", profile, flush=True)
             order = cases if round_index % 2 == 0 else list(reversed(cases))
             for kind, label in order:
                 number = (round_index + int(args.expanded_scenes)) * 10 + kind
@@ -655,6 +670,11 @@ def run_benchmark(argv=None):
             "capturePaths": [str((client / "fps-evidence" / f"scene-{r['scenario']}.png").relative_to(root))
                              for r in results],
         }
+        if args.research_matrix:
+            summary["researchMatrix"] = [
+                {**{key: r[key] for key in ("round","scenario","label","samples","averageFps","p95FrameMs",
+                    "p99FrameMs","staticHits","turnHits","hybridFrames","glError")},
+                 "options": profiles[r["round"]]} for r in results]
         (evidence / "summary.json").write_text(json.dumps(summary, indent=2) + "\n",
                                                 encoding="utf-8")
         success = True

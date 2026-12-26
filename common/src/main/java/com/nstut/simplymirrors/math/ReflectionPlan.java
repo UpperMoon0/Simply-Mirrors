@@ -26,6 +26,9 @@ public final class ReflectionPlan {
         public final float[] view, vp;
         public final float yaw,pitch;
         private final double[] aperture;
+        public double screenFraction() {
+            return (aperture[2]-aperture[0])*(aperture[3]-aperture[1])*.25;
+        }
 
         View(double[] eye,float[] view,float[] projection,float yaw,float pitch) {
             this.eye=eye;this.view=view;this.yaw=yaw;this.pitch=pitch;

@@ -81,4 +81,41 @@ public class ReflectionPlanTest {
         p.setProperty("finish","oval NaN");
         assertThrows(IllegalArgumentException.class,()->new MirrorOptions(p));
     }
+
+    @Test public void reuseNeedsTheSameTickPlanePoseAndUninterruptedTarget() {
+        List<MirrorSurface> glass=Collections.singletonList(A);
+        List<ReflectionPlan.Step> one=plan(glass,2,4);
+        ReflectionReuse cache=new ReflectionReuse();
+        Properties p=new Properties();
+        p.setProperty("cache","true");p.setProperty("reproject","true");
+        MirrorOptions options=new MirrorOptions(p);
+        assertFalse(cache.begin(one,options,0,1,true,P));
+        assertTrue(cache.begin(one,options,1,1,true,P));
+        assertFalse(cache.begin(one,options,2,1,true,P));
+        assertFalse(cache.begin(one,options,3,2,true,P));
+        assertFalse(cache.begin(one,options,5,2,true,P));
+        assertFalse(cache.begin(one,options,6,2,false,P));
+        assertFalse(cache.begin(plan(hall,2,4),options,7,2,false,P));
+        assertFalse(cache.begin(one,options,8,2,false,P));
+        float[] turn=I.clone();turn[0]=turn[10]=.99995f;turn[2]=.01f;turn[8]=-.01f;
+        List<ReflectionPlan.Step> rotated=planner.build(glass,s->true,turn,P,.5,.5,0,1,0,1280,720,6,2,4);
+        assertTrue(cache.begin(rotated,options,9,2,false,P));
+        assertNotNull(cache.warp);
+        assertArrayEquals(one.get(0).camera.parent.vp,
+                MirrorMatrices.multiply(cache.warp,rotated.get(0).camera.parent.vp),.0001f);
+        assertFalse(cache.begin(rotated,options,10,2,false,P));
+        assertFalse(cache.begin(planner.build(glass,s->true,turn,P,.6,.5,0,1,0,1280,720,6,2,4),
+                options,11,2,false,P));
+        assertNull(cache.warp);
+    }
+
+    @Test public void lodProtectsShaderTargetsAndRecursiveViews() {
+        Properties p=new Properties();p.setProperty("lod","true");
+        MirrorOptions options=new MirrorOptions(p);
+        List<ReflectionPlan.Step> one=plan(Collections.singletonList(A),2,4);
+        assertEquals(2,ReflectionReuse.scale(one,options,false));
+        assertEquals(1,ReflectionReuse.scale(one,options,true));
+        assertEquals(1,ReflectionReuse.scale(plan(hall,2,4),options,false));
+        assertEquals(1,ReflectionReuse.scale(one,new MirrorOptions(new Properties()),false));
+    }
 }

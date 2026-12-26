@@ -110,6 +110,94 @@ public final class GlMirrorComposite implements AutoCloseable {
     public void drawBatch(int texture,int width,int height,float[] viewProjection,double eyeX,double eyeY,double eyeZ,List<MirrorSurface> surfaces) {
         drawGeometry(texture,width,height,viewProjection,eyeX,eyeY,eyeZ,surfaces,false,null);
     }
+    private int warped,hybridProgram,sceneColor,sceneDepth,sceneW,sceneH;
+    private float[] warp,screen;
+    private MirrorSurface normal;
+    public long hybridFrames;
+
+    public void releaseScene() {
+        if(sceneColor!=0)glDeleteTextures(sceneColor);
+        if(sceneDepth!=0)glDeleteTextures(sceneDepth);
+        sceneColor=sceneDepth=sceneW=sceneH=0;
+    }
+
+    private static int attachment(int w,int h,boolean depth) {
+        int id=glGenTextures();
+        glBindTexture(GL_TEXTURE_2D,id);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D,0,depth?GL_DEPTH_COMPONENT24:GL_RGBA8,w,h,0,
+                depth?GL_DEPTH_COMPONENT:GL_RGBA,depth?GL_UNSIGNED_INT:GL_UNSIGNED_BYTE,0L);
+        return id;
+    }
+
+    /** Snapshot before compositing. Never sample a live draw attachment. */
+    public void drawView(int texture,int w,int h,float[] vp,double x,double y,double z,
+                         List<MirrorSurface> faces,MirrorOptions options,float[] map,boolean hybrid) {
+        if(!hybrid && map==null) {
+            drawMergedBatch(texture,w,h,vp,x,y,z,faces,options);
+            return;
+        }
+        int active=glGetInteger(GL_ACTIVE_TEXTURE),read=glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
+        int[] tex=new int[2],sampler=new int[2];
+        int bound=0;
+        boolean samplers=org.lwjgl.opengl.GL.getCapabilities().OpenGL33||org.lwjgl.opengl.GL.getCapabilities().GL_ARB_sampler_objects;
+        try {
+            warp=map;
+            if(hybrid && (long)w*h*8<=(64L<<20) && glGetInteger(GL_SAMPLES)==0 &&
+                    glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING)==0) {
+                glBindFramebuffer(GL_READ_FRAMEBUFFER,glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING));
+                if(glGetInteger(GL_READ_BUFFER)!=GL_NONE && glGetInteger(GL_DEPTH_BITS)>0) {
+                    if(w!=sceneW||h!=sceneH)releaseScene();
+                    for(int i=0;i<2;i++) {
+                        glActiveTexture(GL_TEXTURE1+i);
+                        tex[i]=glGetInteger(GL_TEXTURE_BINDING_2D);
+                        if(samplers) {
+                            sampler[i]=glGetInteger(GL_SAMPLER_BINDING);
+                            glBindSampler(i+1,0);
+                        }
+                        bound++;
+                        if(i==0 && sceneColor==0)sceneColor=attachment(w,h,false);
+                        if(i==1 && sceneDepth==0)sceneDepth=attachment(w,h,true);
+                        glBindTexture(GL_TEXTURE_2D,i==0?sceneColor:sceneDepth);
+                        glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,w,h);
+                    }
+                    sceneW=w;sceneH=h;screen=vp;normal=faces.get(0);hybridFrames++;
+                }
+            }
+            drawMergedBatch(texture,w,h,vp,x,y,z,faces,options);
+        } finally {
+            warp=screen=null;normal=null;
+            for(int i=0;i<bound;i++) {
+                glActiveTexture(GL_TEXTURE1+i);
+                glBindTexture(GL_TEXTURE_2D,tex[i]);
+                if(samplers)glBindSampler(i+1,sampler[i]);
+            }
+            glActiveTexture(active);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+        }
+    }
+
+    private static int reconstruction(boolean hybrid) {
+        String vs="#version 150\\nin vec4 Position;uniform mat4 Warp;out vec4 prior;"+
+                "void main(){gl_Position=Position;prior=Warp*Position;}";
+        String march="uniform sampler2D Scene,Depth;uniform mat4 VP,Inv;uniform vec3 N;"+
+                "vec3 pointAt(vec2 uv,float z){vec4 p=Inv*vec4(uv*2.-1.,z*2.-1.,1.);return p.xyz/p.w;}"+
+                "vec4 resolve(vec4 planar){vec3 start=pointAt(gl_FragCoord.xy/Size,gl_FragCoord.z);"+
+                "vec3 dir=reflect(normalize(start),N);"+
+                "for(int i=1;i<=24;i++){float t=.03*float(i*i);vec3 q=start+dir*t;vec4 c=VP*vec4(q,1.);"+
+                "if(c.w<=0.)break;vec2 uv=c.xy/c.w*.5+.5;"+
+                "if(any(lessThan(uv,vec2(.005)))||any(greaterThan(uv,vec2(.995))))break;"+
+                "float d=textureLod(Depth,uv,0.).r;if(d>=.999999)continue;vec3 hit=pointAt(uv,d);"+
+                "if(dot(hit-start,N)<.04)continue;float gap=length(q)-length(hit);"+
+                "if(gap>=0.&&gap<.05+.025*t)return textureLod(Scene,uv,0.);"+
+                "if(gap>.05+.025*t)break;}return planar;}";
+        return link(vs,"#version 150\\nuniform sampler2D Reflection;uniform vec2 Size;in vec4 prior;out vec4 FragColor;"+
+                (hybrid?march:"vec4 resolve(vec4 p){return p;}")+
+                "void main(){FragColor=resolve(texture(Reflection,prior.xy/prior.w*.5+.5));}");
+    }
+
+    private static final float[] IDENTITY={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
     /** Different finishes share the same world render. Only the final glass mask differs. */
     public void drawMergedBatch(int texture,int width,int height,float[] vp,double x,double y,double z,
                                 List<MirrorSurface> faces,MirrorOptions settings) {
@@ -172,7 +260,24 @@ public final class GlMirrorComposite implements AutoCloseable {
             vertices.flip();glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDepthMask(false);glDisable(GL_CULL_FACE);glDisable(GL_BLEND);
             if(finish!=null && styled==0)styled=shapedProgram();
             int active=finish==null?program:styled;
-            glUseProgram(active);glUniform1i(glGetUniformLocation(active,"Reflection"),0);glUniform2f(glGetUniformLocation(active,"Size"),width,height);
+            if(screen!=null) {
+                if(hybridProgram==0)hybridProgram=reconstruction(true);
+                active=hybridProgram;
+            } else if(warp!=null) {
+                if(warped==0)warped=reconstruction(false);
+                active=warped;
+            }
+            glUseProgram(active);
+            if(screen!=null || warp!=null)
+                glUniformMatrix4fv(glGetUniformLocation(active,"Warp"),false,warp==null?IDENTITY:warp);
+            if(screen!=null) {
+                glUniformMatrix4fv(glGetUniformLocation(active,"VP"),false,screen);
+                glUniformMatrix4fv(glGetUniformLocation(active,"Inv"),false,MirrorMatrices.inverse(screen));
+                glUniform3f(glGetUniformLocation(active,"N"),normal.nx,normal.ny,normal.nz);
+                glUniform1i(glGetUniformLocation(active,"Scene"),1);
+                glUniform1i(glGetUniformLocation(active,"Depth"),2);
+            }
+            glUniform1i(glGetUniformLocation(active,"Reflection"),0);glUniform2f(glGetUniformLocation(active,"Size"),width,height);
             if(finish!=null) {
                 glUniform1i(glGetUniformLocation(active,"Shape"),finish.shape);
                 glUniform1f(glGetUniformLocation(active,"Rim"),finish.rim);
@@ -246,5 +351,9 @@ public final class GlMirrorComposite implements AutoCloseable {
             queries[i]=0;
         }
         issued=0;
+        releaseScene();
+        if(warped!=0)glDeleteProgram(warped);
+        if(hybridProgram!=0)glDeleteProgram(hybridProgram);
+        warped=hybridProgram=0;
         if(vbo!=0)glDeleteBuffers(vbo);if(vao!=0)glDeleteVertexArrays(vao);if(program!=0)glDeleteProgram(program);if(styled!=0)glDeleteProgram(styled);vbo=vao=program=styled=0;staging=null;meshes.clear(); }
 }

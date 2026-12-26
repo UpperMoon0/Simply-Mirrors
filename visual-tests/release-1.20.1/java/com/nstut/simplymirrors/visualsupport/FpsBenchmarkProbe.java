@@ -29,6 +29,17 @@ public final class FpsBenchmarkProbe {
     private static int scene = -1;
     private static long entered, lastFrame, lastPasses;
     private static long[] initialCoverage;
+    private static boolean research;
+    private static long[] reuseStart;
+    private static long[] counters() throws Exception {
+        Object cache=MirrorRenderer.class.getField("REUSE").get(null);
+        var type=cache.getClass();
+        var field=MirrorRenderer.class.getDeclaredField("COMPOSITE");
+        field.setAccessible(true);
+        Object renderer=field.get(null);
+        return new long[]{type.getField("hits").getLong(cache),type.getField("turns").getLong(cache),
+                renderer.getClass().getField("hybridFrames").getLong(renderer)};
+    }
     private static boolean finished;
     private static boolean relocated;
 
@@ -88,6 +99,8 @@ public final class FpsBenchmarkProbe {
 
         long now = System.nanoTime();
         if (scene != requested) {
+            research=Files.exists(home.resolve("reflection-research.flag"));
+            reuseStart=null;
             scene = requested;
             entered = now;
             lastFrame = 0;
@@ -103,7 +116,7 @@ public final class FpsBenchmarkProbe {
         double[] eye = VisualScene.eye(0);
         double x = eye[0], y = eye[1] - 1.62, z = eye[2];
         final double phase = (now - entered) / 1e9 * Math.PI / 2;
-        final float yaw = kind == 5 ? (float)(5.0 * Math.sin(phase)) : 0f;
+        final float yaw = kind == 5 ? (float)(5.0 * Math.sin(phase)) : research && kind==9 ? (float)(2.0*Math.sin(phase)) : 0f;
         if (kind == 5) x += 0.15 * Math.sin(phase);
         mc.player.getAbilities().flying = true;
         mc.player.setPos(x, y, z);
@@ -118,13 +131,15 @@ public final class FpsBenchmarkProbe {
         mc.player.yHeadRot = yaw;
 
         long passes = MirrorRenderer.completedPasses;
-        if (lastFrame != 0 && now - entered >= WARMUP_NS && !finished) {
+        long warm=research?4_000_000_000L:WARMUP_NS;
+        if (lastFrame != 0 && now - entered >= warm && !finished) {
+            if(research && reuseStart==null)reuseStart=counters();
             durations.add(now - lastFrame);
             reflectionPasses.add(passes - lastPasses);
         }
         lastFrame = now;
         lastPasses = passes;
-        if (now - entered < WARMUP_NS + MEASURE_NS || finished) return;
+        if (now - entered < warm + (research?8_000_000_000L:MEASURE_NS) || finished) return;
         finished = true;
         Path evidence = home.resolve("fps-evidence");
         Files.createDirectories(evidence);
@@ -185,7 +200,13 @@ public final class FpsBenchmarkProbe {
             if (i != 0) json.append(',');
             json.append(durations.get(i));
         }
-        json.append("],\n\"passesPerFrame\":[");
+        if(research) {
+            long[] end=counters();
+            json.append("],\n\"staticHits\":").append(end[0]-reuseStart[0])
+                    .append(",\n\"turnHits\":").append(end[1]-reuseStart[1])
+                    .append(",\n\"hybridFrames\":").append(end[2]-reuseStart[2])
+                    .append(",\n\"passesPerFrame\":[");
+        } else json.append("],\n\"passesPerFrame\":[");
         for (int i = 0; i < reflectionPasses.size(); i++) {
             if (i != 0) json.append(',');
             json.append(reflectionPasses.get(i));

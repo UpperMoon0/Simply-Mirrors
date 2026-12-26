@@ -37,7 +37,10 @@ public final class MirrorRenderer {
     private static final ReflectionPlan PLAN=new ReflectionPlan();
     private static MirrorOptions options;
     public static long nestedPasses;
+    public static final ReflectionReuse REUSE=new ReflectionReuse();
     private static void releaseTargets() {
+        REUSE.reset();
+        COMPOSITE.releaseScene();
         for(int i=0;i<targets.length;i++) {
             if(targets[i]!=null)targets[i].destroyBuffers();
             targets[i]=null;
@@ -92,7 +95,12 @@ public final class MirrorRenderer {
         var visible=mc.levelRenderer.getVisibleSections();
         var savedVisible=new ArrayList<>(visible);
         try {
-            if(targets[0]!=null && (targets[0].width!=main.width || targets[0].height!=main.height))releaseTargets();
+            boolean experiment=settings.cache||settings.reproject||settings.lod||settings.hybrid;
+            boolean shaderMode=experiment && ShaderReflection.enabled();
+            int scale=1;
+            int tw=Math.max(1,main.width/scale),th=Math.max(1,main.height/scale);
+            if(targets[0]!=null && (targets[0].width!=tw || targets[0].height!=th))releaseTargets();
+            boolean reuse=false;
             if(projectionBuffer==null)projectionBuffer=new ProjectionMatrixBuffer("Simply Mirrors projection");
             if(settings.occlusion) {
                 int oldDraw=glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
@@ -112,12 +120,19 @@ public final class MirrorRenderer {
                 ReflectionPlan.View pass=step.camera;
                 int depth=pass.depth;
                 if(depth==0 && !step.composite)hidden=settings.occlusion && COMPOSITE.hidden(rootIndex++);
-                if(hidden)continue; // Skip the complete subtree, including its composites.
+                if(hidden) { REUSE.reset();continue; } // Skip the complete subtree, including its composites.
                 List<MirrorSurface> surfaces=pass.faces;
                 double[] viewer=pass.parent.eye;
                 float[] vp=pass.parent.vp;
                 if(targets[depth]==null)targets[depth]=new TextureTarget("Simply Mirrors reflection",main.width,main.height,true);
                 TextureTarget target=targets[depth];
+                if(!step.composite && depth==0 && experiment) {
+                    reuse=REUSE.begin(steps,settings,frame,mc.level.getGameTime(),shaderMode,proj);
+                    if(frame%120==0 && Boolean.getBoolean("simplymirrors.logReuse"))
+                        System.out.println("MIRROR_REUSE frame="+frame+" draws="+REUSE.draws+" hits="+REUSE.hits+
+                                " turns="+REUSE.turns+" hybrid="+COMPOSITE.hybridFrames+" scale="+scale);
+                    if(reuse)continue;
+                }
                 if(step.composite) {
                     RenderTarget destination=depth==0?main:targets[depth-1];
                     float[] parentVP=depth==0?vp:depthVP[depth-1];
@@ -129,7 +144,8 @@ public final class MirrorRenderer {
                         glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,((GlTexture)destination.getDepthTexture()).glId(),0);
                         if(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Mirror composite framebuffer incomplete");
                         glViewport(0,0,main.width,main.height);
-                        COMPOSITE.drawMergedBatch(((GlTexture)target.getColorTexture()).glId(),main.width,main.height,parentVP,viewer[0],viewer[1],viewer[2],surfaces,settings);
+                        COMPOSITE.drawView(((GlTexture)target.getColorTexture()).glId(),main.width,main.height,parentVP,viewer[0],viewer[1],viewer[2],surfaces,settings),REUSE.warp,
+                                steps.size()==2 && settings.hybrid && settings.isPlain() && !RenderSystem.getDevice().isZZeroToOne());
                     } finally { glBindFramebuffer(GL_DRAW_FRAMEBUFFER,oldDraw); }
                     if(depth==0)completedPasses++;else nestedPasses++;
                     continue;
@@ -166,7 +182,7 @@ public final class MirrorRenderer {
                 ReflectionScissor clipped=null;
                 try(GpuBuffer globals=globals(reflectedEye,main.width,main.height,mc,partial)) {
                     redirect=target;
-                    clipped=ReflectionScissor.begin(vp,viewer[0],viewer[1],viewer[2],main.width,main.height,surfaces);
+                    clipped=ReflectionScissor.begin(vp,viewer[0],viewer[1],viewer[2],tw,th,surfaces);
                     if(shaders)ShaderReflection.begin(proj,reflectedView.get(new float[16]),s.nx,s.ny,s.nz,s.cx-reflected[0],s.cy-reflected[1],s.cz-reflected[2],virtual,view,new double[]{eye.x,eye.y,eye.z},reflected,pass.history(priorFrame));
                     RenderSystem.setGlobalSettingsUniform(globals);
                     RenderSystem.setProjectionMatrix(projectionBuffer.getBuffer(projection),ProjectionType.PERSPECTIVE);glFrontFace((depth&1)==0?GL_CW:GL_CCW);
