@@ -28,7 +28,7 @@ If facing mirrors slow down the game, set `depth=0` in `config/simplymirrors.pro
 
 ## Project links
 
-- [Supported builds](docs/development.md#target-matrix) · [Building and testing](docs/development.md) · [Release guide](docs/releasing.md)
+- [Supported builds](docs/development.md#target-matrix) · [Building locally](docs/development.md)
 - [CurseForge description](CURSEFORGE.md) · [Changelog](changelog/) · [Report a problem](https://github.com/UpperMoon0/Simply-Mirrors/issues)
 
 Inspired by the mirrors in Immersive Portals CE. Simply Mirrors runs independently of Immersive Portals and Architectury API.
