@@ -15,8 +15,14 @@ class RendererAdapterContractTests(unittest.TestCase):
                 finder=source.split("private static List<MirrorSurface> find(",1)[1].split("public static void release()",1)[0]
                 self.assertNotRegex(finder,r"\.subList\s*\(")
                 self.assertNotRegex(finder,r"(?:out|surfaces)\.size\(\)\s*>\s*(?:1536|16384)")
-                self.assertIn("MirrorFaceSelector.select(",source)
-                self.assertIn("MirrorFaceSelector.MAX_VISIBLE_FACES",source)
+                self.assertIn("PLAN.build(cached,",source)
+                self.assertIn("PLAN.reset()",source)
+                self.assertIn("pass.history(priorFrame)",source)
+                self.assertIn("targets[depth-1]",source)
+        plan=(ROOT/"common/src/main/java/com/nstut/simplymirrors/math/ReflectionPlan.java").read_text()
+        limit=plan.index("++count>=MirrorFaceSelector.MAX_VISIBLE_FACES")
+        for check in ("!s.frontFacing(", "!bounds(from,s,", "!exposed.test(s)"):
+            self.assertLess(plan.index(check),limit)
 
     def test_all_adapters_reset_temporal_history_on_release(self):
         for version in VERSIONS:

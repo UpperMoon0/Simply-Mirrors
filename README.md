@@ -14,11 +14,17 @@ Simply Mirrors adds a frameless mirror block to Minecraft. All six faces reflect
 
 ## Reflections and performance
 
-Mirrors show loaded terrain and entities within view. The renderer draws up to six visible mirror planes within 32 blocks of the camera. A flat wall of mirrors shares one reflection. If performance drops, try keeping fewer differently angled or offset mirrors in view. Mirrors cannot reflect each other recursively.
+Mirrors show loaded terrain and entities within view. By default, the renderer draws up to six visible mirror planes within 32 blocks of the camera. A flat wall of mirrors shares one reflection. If performance drops, try keeping fewer differently angled or offset mirrors in view. Facing mirrors reflect each other. By default, a reflection can contain two more reflections. Each extra view costs rendering time.
 
 Shader packs are optional. For shader reflections, install a compatible Iris or Oculus setup and a shader pack on the client. See the [compatibility table](docs/development.md#development-client) and [shader guide](docs/shader-validation.md) for supported combinations and limitations.
 
 ![A room reflected in a mirror with Complementary Reimagined enabled](docs/images/mirror-complementary-neoforge-26.png)
+
+## Customizing mirrors
+
+Use the [client settings](docs/mirror-settings.md) to adjust reflection depth, limit how many views render each frame, or give individual tiles a colored rim and an oval, arched, diamond or octagonal outline. The block keeps its full shape for placement and collision. These settings affect only your client.
+
+If facing mirrors slow down the game, set `depth=0` in `config/simplymirrors.properties` to keep the first reflection only. Delete the file to restore all defaults.
 
 ## Project links
 

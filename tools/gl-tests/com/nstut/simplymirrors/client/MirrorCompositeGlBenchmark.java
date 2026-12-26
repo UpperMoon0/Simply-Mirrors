@@ -1,6 +1,9 @@
 package com.nstut.simplymirrors.client;
 
 import com.nstut.simplymirrors.math.MirrorSurface;
+import com.nstut.simplymirrors.math.ReflectionPlan;
+import com.nstut.simplymirrors.math.MirrorOptions;
+import java.util.Properties;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -45,6 +48,7 @@ public final class MirrorCompositeGlBenchmark {
             texels.flip();
             glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,32,32,0,GL_RGBA,GL_UNSIGNED_BYTE,texels);
             try(GlMirrorComposite composite=new GlMirrorComposite()) {
+                admissionAndFinish(composite,texture);
                 for(int count : new int[]{64,256,1024,4096,8192}) run(composite,texture,count);
                 for(int[] normal : new int[][]{{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}})
                     runFaceParity(composite,texture,normal);
@@ -58,6 +62,56 @@ public final class MirrorCompositeGlBenchmark {
             } finally { glDeleteTextures(texture); }
             if(glGetError()!=GL_NO_ERROR)throw new AssertionError("OpenGL error after benchmark");
         } finally { glfwDestroyWindow(window); glfwTerminate(); }
+    }
+
+    private static void admissionAndFinish(GlMirrorComposite composite,int texture) {
+        List<MirrorSurface> faces=Collections.singletonList(new MirrorSurface(0,0,1,0,0,-1));
+        float[] identity=MATRIX.clone();identity[10]=1;
+        List<ReflectionPlan.Step> plan=new ReflectionPlan().build(faces,s->true,identity,MATRIX,
+                .5,.5,0,0,0,WIDTH,HEIGHT,6,2,4);
+        if(plan.size()!=2)throw new AssertionError("Single fixture plane missing");
+        for(int depth=0;depth<=1;depth++) {
+            glClearDepth(depth);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+            composite.probe(plan,WIDTH,HEIGHT);
+            glFinish(); // Test-only synchronization. Live queries always fail open.
+            if(composite.hidden(0)!=(depth==0))throw new AssertionError("Occlusion classification");
+            if(pixel(WIDTH/2,HEIGHT/2)!=0)throw new AssertionError("Probe wrote color");
+        }
+        Properties props=new Properties();
+        props.setProperty("finish","oval .12 ff0000");
+        float[] id={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+        MirrorOptions plain=new MirrorOptions(new java.util.Properties());
+        composite.drawView(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,plain,id,false);
+        int before=pixel(320,320);
+        id[12]=.25f;
+        composite.drawView(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,plain,id,false);
+        if(pixel(320,320)==before || pixel(240,320)!=before)throw new AssertionError("History ray mapping");
+        id[12]=0;
+        composite.drawView(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,plain,id,true);
+        if(pixel(320,320)!=before)throw new AssertionError("Missing screen data must retain planar color");
+        // Positive Z projection. A green foreground strip lies just outside
+        // the right edge of the mirror. The reflected ray reaches it near z=.74.
+        float[] perspective={1,0,0,0,0,1,0,0,0,0,1,1,0,0,-.2f,0};
+        glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        glEnable(GL_SCISSOR_TEST);glScissor(500,0,140,HEIGHT);
+        glClearDepth(1-.1/.74);glClearColor(0,1,0,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);glClearDepth(1);glClearColor(0,0,0,1);
+        composite.drawView(texture,WIDTH,HEIGHT,perspective,.5,.5,0,faces,plain,null,true);
+        if(pixel(448,320)!=0x00ff00 || pixel(320,320)!=before)
+            throw new AssertionError("Hybrid ray hit or miss");
+        System.out.println("PASS: GPU history warp, screen ray hit and planar fallback");
+        if(glGetError()!=GL_NO_ERROR || composite.hybridFrames==0)throw new AssertionError("Hybrid snapshot");
+        glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        composite.drawMergedBatch(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,new MirrorOptions(props));
+        if(pixel(320,320)==0 || pixel(170,170)!=0 || (pixel(470,320)&0xffff)!=0 || pixel(470,320)==0)
+            throw new AssertionError("Mirror outline or frame color");
+        glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        System.out.println("PASS: visible/hidden depth queries, no color writes, oval glass and red rim");
+    }
+    private static int pixel(int x,int y) {
+        ByteBuffer rgba=BufferUtils.createByteBuffer(4);
+        glReadPixels(x,y,1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+        return ((rgba.get(0)&255)<<16)|((rgba.get(1)&255)<<8)|(rgba.get(2)&255);
     }
 
     private static void run(GlMirrorComposite composite,int texture,int count) {

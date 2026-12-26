@@ -39,6 +39,11 @@ public final class MirrorTemporalHistory {
         public final float[] view,projection;
         public final double[] mainEye,eye;
         public final boolean valid;
+        /** Reflect the previous virtual camera through the complete current path. */
+        public Pose reflect(MirrorSurface s) {
+            return new Pose(MirrorMatrices.multiply(view,ReflectionTransform.matrix(s.nx,s.ny,s.nz)),
+                    projection,mainEye,s.plane().reflectPoint(eye[0],eye[1],eye[2]),valid);
+        }
         private Pose(float[] view,float[] projection,double[] mainEye,double[] eye,boolean valid) {
             this.view=view;this.projection=projection;
             this.mainEye=mainEye;this.eye=eye;this.valid=valid;

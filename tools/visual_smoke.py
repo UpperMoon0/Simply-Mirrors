@@ -516,6 +516,10 @@ def gpu_profile_lines(text: str) -> list[str]:
 
 
 def main():
+    # Help must remain available while a test client owns the graphics lane.
+    if sys.argv[1:] in (["--help"], ["-h"]):
+        visual_parser().print_help()
+        return
     # The native GPU FPS experiment is a separate centrally reviewed Jenkins
     # tier. Never couple six benchmark client launches to a routine shader
     # visual smoke test: that caused repeated work on every PR commit.
@@ -528,7 +532,7 @@ def main():
     finally:
         signal.signal(signal.SIGTERM,previous)
 
-def run_visual():
+def visual_parser():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument("--target",choices=TARGETS,required=True)
     parser.add_argument("--combined-visual",action="store_true",help="Run vanilla and shader clients against one disposable server")
     parser.add_argument("--shaders",action="store_true",help="Enable and verify the locked Complementary shader stack")
@@ -550,6 +554,12 @@ def run_visual():
     parser.add_argument("--extra-client-mod", type=Path, action="append", default=[],
                         help="Copy one optional rendering/modpack JAR into the isolated client only (repeatable)")
 
+    parser.add_argument("--recursive", action="store_true", help="Require an indirect view of a gold marker in a second mirror")
+    return parser
+
+
+def run_visual():
+    parser=visual_parser()
     args=parser.parse_args()
     if args.combined_visual and args.shaders:
         parser.error("--combined-visual and --shaders are mutually exclusive")
@@ -624,6 +634,11 @@ def reset_fixture(rcon, t, args):
     clock_rule="advance_time" if t["minecraft"]=="26.1.2" else "doDaylightCycle"
     weather_rule="advance_weather" if t["minecraft"]=="26.1.2" else "doWeatherCycle"
     commands=[f"gamerule {clock_rule} false",f"gamerule {weather_rule} false","forceload add -16 -16 16 16","time set noon","weather clear","fill -12 53 -12 12 53 12 stone","setworldspawn 0 65 -4"]+fixture(0,args.enclosed)
+    if getattr(args,"recursive",False):
+        # The gold strip is outside the front glass. Only the opposing
+        # mirror, behind the player, can put it inside that reflection.
+        commands += ["fill 1 65 -7 2 68 -7 simply_mirrors:mirror[facing=north]",
+                     "fill 3 65 0 4 68 0 yellow_concrete"]
     for text in commands:
         reply=rcon.command(text)
         if "Unknown" in reply or "Incorrect" in reply:raise RuntimeError(f"Fixture command failed: {text}: {reply}")
@@ -636,6 +651,17 @@ def wait_for_empty_server(rcon, timeout=30):
             return
         time.sleep(1)
     raise TimeoutError("Previous visual client did not disconnect from fixture server")
+
+
+def recursive_check(path):
+    from PIL import Image
+    with Image.open(path) as image:
+        w,h=image.size
+        inset=image.convert("RGB").crop((int(w*.37),int(h*.44),int(w*.46),int(h*.56)))
+        gold=sum(r>70 and g>48 and r>b*1.7 and g>b*1.4 and r>g for r,g,b in flattened_pixels(inset))
+        if gold < inset.width*inset.height*.04:
+            raise AssertionError(f"Missing reflected gold strip inside opposing mirror ({gold} pixels)")
+        return gold
 
 
 def run_client_phase(args, rcon, cwd, creation, prepared):
@@ -695,6 +721,9 @@ def run_client_phase(args, rcon, cwd, creation, prepared):
                 try:
                     data.update(image_check(result.with_name(f"mirror-{scene}.png"),shaders=args.shaders,
                                             require_entity=args.require_entity,face_index=scene))
+                    if getattr(args,"recursive",False) and scene==0:
+                        assert data["nestedPasses"]>=60, data
+                        data["recursiveGoldPixels"]=recursive_check(result.with_name("mirror-0.png"))
                     if args.check_motion and scene==0:
                         data.update(motion_check(result.with_name("mirror-motion-idle.png"),
                                                  result.with_name("mirror-motion-swing.png")))

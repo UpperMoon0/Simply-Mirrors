@@ -627,6 +627,29 @@ class VisualThreadDumpDiscoveryTests(unittest.TestCase):
 
 
 class CILaneIsolationTests(unittest.TestCase):
+    def test_help_never_waits_for_the_gpu(self):
+        import io
+        for flag in ("--help", "-h"):
+            with patch.object(visual_smoke.sys,"argv",["visual_smoke.py",flag]), \
+                 patch.object(visual_smoke.sys,"stdout",new_callable=io.StringIO) as output, \
+                 patch.object(visual_smoke,"exclusive_graphics_lane") as lane:
+                visual_smoke.main()
+                lane.assert_not_called()
+                self.assertIn("--recursive",output.getvalue())
+
+    def test_recursive_marker_must_be_inside_the_glass(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"nested.png"
+            image=Image.new("RGB",(960,540),"black")
+            image.paste((240,180,20),(0,0,150,540))
+            image.save(path)
+            with self.assertRaises(AssertionError):
+                visual_smoke.recursive_check(path)
+            image.paste((240,180,20),(370,250,400,290))
+            image.save(path)
+            self.assertEqual(1200,visual_smoke.recursive_check(path))
+
     def test_visual_smoke_does_not_launch_native_fps_experiment(self):
         # Full-matrix shader visuals cannot silently launch the six-client
         # performance gate. Jenkins invokes tail_crop_ci.py in its own tier.

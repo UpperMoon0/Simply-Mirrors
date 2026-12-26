@@ -27,7 +27,19 @@ public final class MirrorRenderer {
     public static RenderTarget redirect;
     static int redirectColorTextureId() { return redirect.getColorTextureId(); }
     public static long completedPasses;
-    private static TextureTarget target;
+    private static final TextureTarget[] targets=new TextureTarget[ReflectionPlan.MAX_DEPTH+1];
+    private static final ReflectionPlan PLAN=new ReflectionPlan();
+    private static MirrorOptions options;
+    public static long nestedPasses;
+    public static final ReflectionReuse REUSE=new ReflectionReuse();
+    private static void releaseTargets() {
+        REUSE.reset();
+        COMPOSITE.releaseScene();
+        for(int i=0;i<targets.length;i++) {
+            if(targets[i]!=null)targets[i].destroyBuffers();
+            targets[i]=null;
+        }
+    }
     private static final GlMirrorComposite COMPOSITE=new GlMirrorComposite();
     private static Level lastLevel;
     private static List<MirrorSurface> cached=new ArrayList<>();
@@ -47,36 +59,71 @@ public final class MirrorRenderer {
         float[] view=array(mainViewMatrix),proj=array(mainProjectionMatrix);
         MirrorTemporalHistory.Frame priorFrame=TEMPORAL.advance(view,proj,eye.x,eye.y,eye.z);
         if(cached.isEmpty()||failed)return;
-        float[] vp=MirrorMatrices.multiply(proj,view);
-        Map<String,List<MirrorSurface>> groups=new LinkedHashMap<>();
-        cached.sort(Comparator.comparingDouble(s->distance(s,eye)));
+        RenderTarget main=mc.getMainRenderTarget();
         BlockPos.MutableBlockPos queryPos=new BlockPos.MutableBlockPos();
-        // Do not let nearer back-facing or off-screen tiles consume the visible budget.
-        List<MirrorSurface> selected=MirrorFaceSelector.select(cached,vp,eye.x,eye.y,eye.z,
-                MirrorFaceSelector.MAX_VISIBLE_FACES,s -> {
+        MirrorOptions settings=MirrorOptions.read();
+        if(settings!=options) { PLAN.reset();releaseTargets();options=settings; }
+        List<ReflectionPlan.Step> steps=PLAN.build(cached,s -> {
+                    if(settings.finish(s).disabled())return false;
                     BlockState state=mc.level.getBlockState(queryPos.set(s.x,s.y,s.z));
                     return state.getBlock() instanceof MirrorBlock
                         && !(mc.level.getBlockState(queryPos.set(s.x+s.nx,s.y+s.ny,s.z+s.nz)).getBlock() instanceof MirrorBlock);
-                });
-        for(MirrorSurface s:selected)
-            groups.computeIfAbsent(s.planeKey(),k->new ArrayList<>()).add(s);
-        RenderTarget main=mc.getMainRenderTarget();int passes=0;
+                },view,proj,eye.x,eye.y,eye.z,camera.getYRot(),camera.getXRot(),
+                main.width,main.height,settings.planes,settings.depth,settings.budget);
+        if(steps.isEmpty())return;
+        float[][] depthVP=new float[ReflectionPlan.MAX_DEPTH+1][];
         try {
-            if(target==null||target.width!=main.width||target.height!=main.height) {
-                if(target!=null)target.destroyBuffers();target=new TextureTarget(main.width,main.height,true,Minecraft.ON_OSX);
+            boolean experiment=settings.cache||settings.reproject||settings.lod||settings.hybrid;
+            boolean shaderMode=experiment && ShaderReflection.enabled();
+            // Keep native dimensions. Vanilla entity passes can restore the window viewport.
+            if(targets[0]!=null && (targets[0].width!=main.width || targets[0].height!=main.height))releaseTargets();
+            boolean reuse=false;
+            if(settings.occlusion) {
+                main.bindWrite(true);
+                COMPOSITE.probe(steps,main.width,main.height);
             }
-            for(List<MirrorSurface> surfaces:groups.values()) {
-                if(passes++>=6)break;
+            int rootIndex=0;
+            boolean hidden=false;
+            for(ReflectionPlan.Step step:steps) {
+                ReflectionPlan.View pass=step.camera;
+                int depth=pass.depth;
+                if(depth==0 && !step.composite)hidden=settings.occlusion && COMPOSITE.hidden(rootIndex++);
+                if(hidden) { REUSE.reset();continue; } // Skip the complete subtree, including its composites.
+                List<MirrorSurface> surfaces=pass.faces;
+                double[] viewer=pass.parent.eye;
+                float[] vp=pass.parent.vp;
+                if(targets[depth]==null)targets[depth]=new TextureTarget(main.width,main.height,true,Minecraft.ON_OSX);
+                TextureTarget target=targets[depth];
+                if(!step.composite && depth==0 && experiment) {
+                    reuse=REUSE.begin(steps,settings,frame,mc.level.getGameTime(),shaderMode,proj);
+                    if(frame%120==0 && Boolean.getBoolean("simplymirrors.logReuse"))
+                        System.out.println("MIRROR_REUSE frame="+frame+" draws="+REUSE.draws+" hits="+REUSE.hits+
+                                " turns="+REUSE.turns+" hybrid="+COMPOSITE.hybridFrames);
+                    if(reuse)continue;
+                }
+                if(step.composite) {
+                    RenderTarget destination=depth==0?main:targets[depth-1];
+                    float[] parentVP=depth==0?vp:depthVP[depth-1];
+                    if(depth!=0 || reuse)destination.bindWrite(true);
+                    COMPOSITE.drawView(target.getColorTextureId(),main.width,main.height,
+                            parentVP,viewer[0],viewer[1],viewer[2],surfaces,settings,REUSE.warp,
+                            steps.size()==2 && settings.hybrid && settings.plainView(surfaces));
+                    if(depth!=0)main.bindWrite(true);
+                    MirrorGpuProfiler.mark(6);
+                    if(depth==0)completedPasses++;else nestedPasses++;
+                    continue;
+                }
                 MirrorSurface surface=surfaces.get(0);
-                double[] reflected=surface.plane().reflectPoint(eye.x,eye.y,eye.z);
+                double[] reflected=pass.eye;
                 Vec3 reflectedEye=new Vec3(reflected[0],reflected[1],reflected[2]);
-                Matrix4f reflectedView=matrix(MirrorMatrices.multiply(view,ReflectionTransform.matrix(surface.nx,surface.ny,surface.nz)));
+                Matrix4f reflectedView=matrix(pass.view);
                 boolean shaders=ShaderReflection.enabled();
                 Matrix4f projection=shaders?matrix(proj):matrix(MirrorMatrices.oblique(proj,array(reflectedView),surface.nx,surface.ny,surface.nz,
                     surface.cx-reflected[0],surface.cy-reflected[1],surface.cz-reflected[2],false));
+                if(pass.hasChildren())depthVP[depth]=MirrorMatrices.multiply(array(projection),pass.view);
                 Camera virtual=new Camera();virtual.setup(mc.level,mc.getCameraEntity(),true,false,partial);
                 CameraAccessor accessor=(CameraAccessor)(Object)virtual;accessor.simplymirrors$position(reflectedEye);
-                accessor.simplymirrors$rotation(surface.ny!=0?camera.getYRot():surface.nz!=0?180-camera.getYRot():-camera.getYRot(),surface.ny!=0?-camera.getXRot():camera.getXRot());
+                accessor.simplymirrors$rotation(pass.yaw,pass.pitch);
                 PoseStack pose=new PoseStack();pose.last().pose().set(reflectedView);pose.last().normal().set(new org.joml.Matrix3f(reflectedView));
                 int oldFront=glGetInteger(GL_FRONT_FACE);
                 boolean oldSmartCull=mc.smartCull;
@@ -85,15 +132,16 @@ public final class MirrorRenderer {
                 mc.smartCull=false;
                 redirect=target;
                 ReflectionScissor clipped=null;
+                MirrorGpuProfiler.mark(6); // Finish a parent before drawing its child.
                 try {
                     MirrorGpuProfiler.begin();
                     // Iris final compositing leaves depth writes disabled; clears obey that mask.
                     RenderSystem.depthMask(true);
                     target.setClearColor(0.615f,0.718f,0.792f,1);target.clear(Minecraft.ON_OSX);target.bindWrite(true);
-                    clipped=ReflectionScissor.begin(vp,eye.x,eye.y,eye.z,main.width,main.height,surfaces);
-                    if(shaders)ShaderReflection.begin(proj,array(reflectedView),surface.nx,surface.ny,surface.nz,surface.cx-reflected[0],surface.cy-reflected[1],surface.cz-reflected[2],virtual,view,new double[]{eye.x,eye.y,eye.z},reflected,priorFrame.reflect(surface));
+                    clipped=ReflectionScissor.begin(vp,viewer[0],viewer[1],viewer[2],main.width,main.height,surfaces);
+                    if(shaders)ShaderReflection.begin(proj,array(reflectedView),surface.nx,surface.ny,surface.nz,surface.cx-reflected[0],surface.cy-reflected[1],surface.cz-reflected[2],virtual,view,new double[]{eye.x,eye.y,eye.z},reflected,pass.history(priorFrame));
                     MirrorGpuProfiler.mark(1);
-                    RenderSystem.setProjectionMatrix(projection,com.mojang.blaze3d.vertex.VertexSorting.DISTANCE_TO_ORIGIN);glFrontFace(GL_CW);
+                    RenderSystem.setProjectionMatrix(projection,com.mojang.blaze3d.vertex.VertexSorting.DISTANCE_TO_ORIGIN);glFrontFace((depth&1)==0?GL_CW:GL_CCW);
                     // Vanilla camera-cube fitting can loop forever with an oblique near plane.
                     // Cull conservatively with perspective; retain oblique projection for drawing.
                     // Only reflected section culling uses a padded mirror footprint.
@@ -104,7 +152,7 @@ public final class MirrorRenderer {
                             System.getProperty("simplymirrors.coverageScissor","true"));
                     Matrix4f cullingProjection=cropAllowed
                         ?matrix(ReflectionFrustumCrop.crop(array(mainProjectionMatrix),
-                                main.width,main.height,MirrorCoverage.scissor(vp,eye.x,eye.y,eye.z,
+                                main.width,main.height,MirrorCoverage.scissor(vp,viewer[0],viewer[1],viewer[2],
                                         main.width,main.height,surfaces)))
                         :mainProjectionMatrix;
                     MirrorApertureCulling.begin(surfaces, reflectedEye);
@@ -126,9 +174,6 @@ public final class MirrorRenderer {
                         MirrorGpuProfiler.mark(5);
                     }
                 }
-                COMPOSITE.drawMergedBatch(target.getColorTextureId(),main.width,main.height,vp,eye.x,eye.y,eye.z,surfaces);
-                MirrorGpuProfiler.mark(6);
-                completedPasses++;
             }
         } catch(RuntimeException exception) {
             failed=true;java.util.logging.Logger.getLogger("simply_mirrors").log(java.util.logging.Level.SEVERE,"Mirror reflection disabled for this world after a rendering error",exception);
@@ -154,7 +199,7 @@ public final class MirrorRenderer {
         return surfaces;
     }
     public static void release() {
-        if(target!=null)target.destroyBuffers();target=null;redirect=null;cached.clear();lastLevel=null;frame=0;failed=false;TEMPORAL.reset();COMPOSITE.close();GlTextureSnapshot.releaseScratch();MirrorGpuProfiler.reset();
+        releaseTargets();PLAN.reset();redirect=null;cached.clear();lastLevel=null;frame=0;failed=false;TEMPORAL.reset();COMPOSITE.close();GlTextureSnapshot.releaseScratch();MirrorGpuProfiler.reset();
     }
     private static float[] array(Matrix4f matrix) { return matrix.get(new float[16]); }
     private static Matrix4f matrix(float[] values) { return new Matrix4f().set(values); }
