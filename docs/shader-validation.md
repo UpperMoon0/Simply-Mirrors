@@ -8,6 +8,6 @@ Reproduce the problem with the [default client settings](mirror-settings.md) and
 
 ## Sable on Minecraft 1.21.1
 
-Sable 2.0.7 and its bundled Veil library reject the older Sodium 0.6.13 in the standard development setup. For a separate Sable profile, use Sodium 0.8.14 with Iris 1.8.14 beta 1 for the same loader. On Fabric, use Fabric Loader 0.18.4 or newer. Keep only one version of each mod in the profile.
+Sable 2.0.7 and its bundled Veil library reject the older Sodium 0.6.13 in the standard development setup. For a separate Sable profile, use Sodium 0.8.14 with Iris 1.8.14 beta 1 for the same loader. Use Fabric Loader 0.18.4 or newer on Fabric, or NeoForge 21.1.262 or newer on NeoForge. Keep only one version of each mod in the profile.
 
 To isolate a visual problem, try a stationary mirror first, then assemble it into a structure. Check the same view as the structure turns. If only the assembled mirror fails, include the Sable version and whether the problem also occurs with shaders off.
