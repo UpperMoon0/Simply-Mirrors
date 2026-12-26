@@ -18,7 +18,7 @@ import subprocess
 import sys
 import urllib.request
 
-from fps_benchmark import CASES, EXPANDED_CASES, binary_input
+from release_fps_benchmark import CASES, EXPANDED_CASES, binary_input
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ("https://github.com/UpperMoon0/Simply-Mirrors/releases/download/v0.1.1/"
@@ -177,7 +177,7 @@ def execute(args, candidate, candidate_sha, output, output_file, report):
         evidence_paths = {}
         for name, jar, digest in arms:
             tag = f"{args.run_name}-{index}-{name}"
-            cmd = [sys.executable, str(ROOT / "tools" / "fps_benchmark.py"),
+            cmd = [sys.executable, str(ROOT / "tools" / "release_fps_benchmark.py"),
                    "--width", str(width), "--height", str(height),
                    "--rounds", "1" if args.screening else "3",
                    "--run-name", tag, "--shader-cache", str(args.shader_cache.resolve()),
