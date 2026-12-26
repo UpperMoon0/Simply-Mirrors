@@ -30,6 +30,11 @@ class ReflectionResearchTests(unittest.TestCase):
         for case in experiment().values():
             self.assertLess(case["hierarchyVisits"],case["denseVisits"])
             modes=case["modes"]
+            self.assertEqual(len(modes),7)
+            costs=case["freshSamples"]
+            self.assertEqual(costs["half+history+screen"],
+                             case["pixels"]//4 + modes["half+history+screen"]["repair"])
+            self.assertGreater(costs["half+history+screen"],costs["history+screen"])
             combo=modes["half+history+screen"]
             self.assertGreater(combo["repair"],0)
             self.assertLess(combo["repair"],modes["history"]["repair"])

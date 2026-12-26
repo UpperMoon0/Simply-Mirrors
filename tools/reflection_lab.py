@@ -132,10 +132,15 @@ def experiment():
         candidates = {"history":project(previous,camera), "screen":project(screen,camera),
                       "half":project(half,camera)}
         modes = {}
-        for keys in (("history",),("screen",),("half",),("history","screen"),
+        for keys in (("history",),("screen",),("half",),("half","history"),("half","screen"),("history","screen"),
                      ("half","history","screen")):
             modes["+".join(keys)] = compare(exact,[(k,candidates[k]) for k in keys])
-        results[name] = dict(pixels=len(exact),denseVisits=dense_steps,
+        # Charge all half-grid samples even when rejected. History and screen
+        # are assumed available. Excludes the oracle, validation, projection,
+        # bandwidth, lighting and any cost of producing the second camera.
+        fresh = {mode: counts.get("repair",0) + (len(half) if "half" in mode else 0)
+                 for mode,counts in modes.items()}
+        results[name] = dict(pixels=len(exact),freshSamples=fresh,denseVisits=dense_steps,
                              hierarchyVisits=sparse_steps,modes=modes)
     return results
 
