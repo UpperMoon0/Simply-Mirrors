@@ -328,7 +328,12 @@ def run_benchmark(argv=None):
     parser.add_argument("--without-shaders", action="store_true", help="Probe the matching vanilla renderer fixture")
     parser.add_argument("--research-matrix", action="store_true",
                         help="Experimental binary screen with short windows and rotating nine-tile camera")
+    parser.add_argument("--paired-yaw", choices=["release","reuse"],
+                        help="1080p/r12 fixed-eye comparison using a production binary")
     args = parser.parse_args(argv)
+    if args.paired_yaw and (args.research_matrix or args.expanded_scenes or not args.input_mod_jar
+                            or (args.width,args.height)!=(1920,1080) or args.without_shaders):
+        parser.error("Paired yaw requires a 1080p shader binary run with its own scene set")
     profiles = [(), ("cache","reproject"), ("lod",), ("hybrid",), ("cache","reproject","lod","hybrid")]
     if args.research_matrix:
         if not args.input_mod_jar or args.expanded_scenes:
@@ -363,12 +368,19 @@ def run_benchmark(argv=None):
         if args.research_matrix:
             (client / "reflection-research.flag").touch()
             (client / "config").mkdir(exist_ok=True)
+        if args.paired_yaw:
+            (client / "paired-yaw.flag").touch()
+            if args.paired_yaw == "reuse":
+                (client / "paired-reuse.flag").touch()
+                (client / "config").mkdir(exist_ok=True)
+                (client / "config" / "simplymirrors.properties").write_text(
+                    "cache=true\nreproject=true\nlod=false\nhybrid=false\n", encoding="ascii")
         pack = None
         if not args.without_shaders:
             _, pack = prepare(args.target, args.shader_cache.resolve())
             install_pack(client, pack, loader="forge")
         (client / "options.txt").write_text(
-            "renderDistance:4\nmaxFps:260\nenableVsync:false\n"
+            f"renderDistance:{12 if args.paired_yaw else 4}\nmaxFps:260\nenableVsync:false\n"
             "pauseOnLostFocus:false\nfullscreen:false\n"
             "graphicsMode:0\n", encoding="utf-8")
         if input_jar is not None:
@@ -389,13 +401,15 @@ def run_benchmark(argv=None):
             "force-gamemode": "true",
             "allow-flight": "true",
             "spawn-protection": 0,
-            "view-distance": 4,
+            "view-distance": 12 if args.paired_yaw else 4,
             "simulation-distance": 4,
             "level-name": "fps-visual-world",
             "level-type": "minecraft:flat",
             "max-players": 2,
             "max-tick-time": -1,
         }
+        if args.paired_yaw:
+            properties["level-seed"] = 270014
         (server_dir / "server.properties").write_text(
             "".join(f"{key}={value}\n" for key, value in properties.items()),
             encoding="utf-8")
@@ -571,6 +585,10 @@ def run_benchmark(argv=None):
                     raise RuntimeError("Hardware GPU not confirmed: " + result["glVendor"])
                 if input_jar is not None and input_jar[0].stem not in result["rendererSource"]:
                     raise RuntimeError("Loaded MirrorRenderer did not originate from the remapped input JAR")
+                if args.paired_yaw=="reuse" and kind in (8,9):
+                    counter="staticHits" if kind==8 else "turnHits"
+                    if result[counter]<=0 or result["hybridFrames"]!=0:
+                        raise AssertionError(f"Unexpected optimization activation for {label}")
                 result["label"] = label
                 result["round"] = round_index
                 results.append(result)
@@ -687,6 +705,8 @@ def run_benchmark(argv=None):
                 {**{key: r[key] for key in ("round","scenario","label","samples","averageFps","p95FrameMs",
                     "p99FrameMs","staticHits","turnHits","hybridFrames","glError")},
                  "options": profiles[r["round"]]} for r in results]
+        if args.paired_yaw:
+            summary["pairedYaw"] = args.paired_yaw
         (evidence / "summary.json").write_text(json.dumps(summary, indent=2) + "\n",
                                                 encoding="utf-8")
         success = True

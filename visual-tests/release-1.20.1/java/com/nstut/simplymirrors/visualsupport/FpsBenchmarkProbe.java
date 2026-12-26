@@ -29,7 +29,7 @@ public final class FpsBenchmarkProbe {
     private static int scene = -1;
     private static long entered, lastFrame, lastPasses;
     private static long[] initialCoverage;
-    private static boolean research;
+    private static boolean research, paired, trackReuse;
     private static long[] reuseStart;
     private static long[] counters() throws Exception {
         Object cache=MirrorRenderer.class.getField("REUSE").get(null);
@@ -100,6 +100,10 @@ public final class FpsBenchmarkProbe {
         long now = System.nanoTime();
         if (scene != requested) {
             research=Files.exists(home.resolve("reflection-research.flag"));
+            paired=Files.exists(home.resolve("paired-yaw.flag"));
+            trackReuse=research || Files.exists(home.resolve("paired-reuse.flag"));
+            if(paired && mc.options.renderDistance().get()!=12)
+                throw new IllegalStateException("Expected a 12 chunk view distance");
             reuseStart=null;
             scene = requested;
             entered = now;
@@ -116,7 +120,9 @@ public final class FpsBenchmarkProbe {
         double[] eye = VisualScene.eye(0);
         double x = eye[0], y = eye[1] - 1.62, z = eye[2];
         final double phase = (now - entered) / 1e9 * Math.PI / 2;
-        final float yaw = kind == 5 ? (float)(5.0 * Math.sin(phase)) : research && kind==9 ? (float)(2.0*Math.sin(phase)) : 0f;
+        // End on the same pose for image checks regardless of frame cadence.
+        final boolean sweep=research || (paired && now-entered<WARMUP_NS+MEASURE_NS-300_000_000L);
+        final float yaw = kind == 5 ? (float)(5.0 * Math.sin(phase)) : sweep && kind==9 ? (float)(2.0*Math.sin(phase)) : 0f;
         if (kind == 5) x += 0.15 * Math.sin(phase);
         mc.player.getAbilities().flying = true;
         mc.player.setPos(x, y, z);
@@ -133,7 +139,7 @@ public final class FpsBenchmarkProbe {
         long passes = MirrorRenderer.completedPasses;
         long warm=research?4_000_000_000L:WARMUP_NS;
         if (lastFrame != 0 && now - entered >= warm && !finished) {
-            if(research && reuseStart==null)reuseStart=counters();
+            if(trackReuse && reuseStart==null)reuseStart=counters();
             durations.add(now - lastFrame);
             reflectionPasses.add(passes - lastPasses);
         }
@@ -200,7 +206,7 @@ public final class FpsBenchmarkProbe {
             if (i != 0) json.append(',');
             json.append(durations.get(i));
         }
-        if(research) {
+        if(trackReuse) {
             long[] end=counters();
             json.append("],\n\"staticHits\":").append(end[0]-reuseStart[0])
                     .append(",\n\"turnHits\":").append(end[1]-reuseStart[1])
