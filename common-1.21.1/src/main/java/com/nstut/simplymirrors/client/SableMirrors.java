@@ -19,6 +19,10 @@ final class SableMirrors {
     private static final Map<Object,List<BlockPos>> mirrors=new IdentityHashMap<>();
     private static Api api;
     private static boolean checked;
+    private static boolean present;
+
+    // Camera hooks can be active even when no mirror belongs to a structure.
+    static boolean present() { return present; }
     private static long lastScan=Long.MIN_VALUE;
     private static long retryAfter;
 
@@ -72,6 +76,7 @@ final class SableMirrors {
                 } catch(ClassNotFoundException absent) {
                     return fixed;
                 }
+                present=true;
                 api=new Api();
             }
             if(api==null)return fixed;

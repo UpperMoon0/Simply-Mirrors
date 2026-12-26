@@ -8,6 +8,14 @@ VERSIONS=("1.16.5","1.20.1","1.21.1","26.1.2")
 
 
 class RendererAdapterContractTests(unittest.TestCase):
+    def test_sable_world_camera_also_applies_to_sleepers_at_fixed_mirrors(self):
+        client=ROOT/"common-1.21.1/src/main/java/com/nstut/simplymirrors/client"
+        camera=(client/"MirrorCamera.java").read_text()
+        # Sable can supply a pose without a vehicle or a moving mirror.
+        self.assertRegex(camera,r"if\(!SableMirrors.present\(\)\)\s*\{\s*setRotation\(pass.yaw,pass.pitch\);\s*return;\s*\}")
+        self.assertNotIn("isPassenger()",camera)
+        self.assertIn("new ReflectedBasis(pass,main.getLookVector(),main.getUpVector())",camera)
+
     def test_ysm_detection_and_camera_scope(self):
         client=ROOT/"common-1.20.1/src/main/java/com/nstut/simplymirrors/client"
         source=(client/"MirrorRenderer.java").read_text()
