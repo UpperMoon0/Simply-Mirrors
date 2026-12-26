@@ -32,6 +32,41 @@ class NativeGraphicsSecurityTests(unittest.TestCase):
                     ["gradlew"], Path.cwd(), Path("fake.log"), "fake-java")
 
 
+class ReleaseFixtureTests(unittest.TestCase):
+    def test_benchmark_holds_gpu_lane_through_failure(self):
+        with (patch.object(release_fps_benchmark, "exclusive_graphics_lane") as lock,
+              patch.object(release_fps_benchmark, "run_benchmark") as run):
+            def fail():
+                lock.return_value.__enter__.assert_called_once()
+                lock.return_value.__exit__.assert_not_called()
+                raise RuntimeError("simulated failure")
+            run.side_effect = fail
+            with self.assertRaisesRegex(RuntimeError, "simulated failure"):
+                release_fps_benchmark.main()
+            lock.return_value.__exit__.assert_called_once()
+
+    def test_changed_pixels_works_with_new_pillow_api_only(self):
+        delta = SimpleNamespace(get_flattened_data=lambda: [(20, 0, 0), (0, 21, 0), (0, 0, 255)])
+        self.assertEqual(2, release_fps_benchmark.changed_pixels(delta))
+
+    def test_probes_size_private_framebuffer_and_publish_complete_json(self):
+        options = release_fps_benchmark.window_options(1920, 1080).split()
+        self.assertEqual(["-Dsimplymirrors.fpsExpectedWidth=1920",
+                          "-Dsimplymirrors.fpsExpectedHeight=1080"], options)
+        for fixture in ("1.20.1", "release-1.20.1"):
+            with self.subTest(fixture=fixture):
+                source = (release_fps_benchmark.ROOT / "visual-tests" / fixture /
+                          "java/com/nstut/simplymirrors/visualsupport/FpsBenchmarkProbe.java")
+                code = source.read_text(encoding="utf-8")
+                for option in options:
+                    self.assertIn('Integer.getInteger("' + option.split("=")[0][2:] + '"', code)
+                self.assertIn("GLFW.GLFW_DECORATED, GLFW.GLFW_FALSE", code)
+                self.assertIn("GLFW.glfwSetWindowSize(handle, nativeWidth, nativeHeight)", code)
+                self.assertIn(".json.pending", code)
+                self.assertLess(code.index("Files.write(pending,"),
+                                code.index("Files.move(pending, result, StandardCopyOption.ATOMIC_MOVE"))
+
+
 class PairedQuickPlayTests(unittest.TestCase):
     def test_frozen_client_joins_only_the_assigned_loopback_port(self):
         plan = ["java.exe", "-Xmx2048m", "TransformerRuntime", "--width", "1280"]
@@ -202,7 +237,7 @@ class NativeLaunchPlanTests(unittest.TestCase):
                   patch.object(release_fps_benchmark.subprocess, "CREATE_NO_WINDOW", 0, create=True),
                   patch.object(release_fps_benchmark.subprocess, "Popen", side_effect=start),
                   self.assertRaisesRegex(LaunchReached, "server process boundary")):
-                release_fps_benchmark.main()
+                release_fps_benchmark.run_benchmark()
 
     def test_rejects_ambient_environment_in_exported_plan(self):
         with tempfile.TemporaryDirectory() as temp:

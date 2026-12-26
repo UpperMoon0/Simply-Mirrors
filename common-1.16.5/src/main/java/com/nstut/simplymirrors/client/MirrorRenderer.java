@@ -93,12 +93,17 @@ public final class MirrorRenderer {
                     
                     mc.levelRenderer.renderLevel(pose,partial,deadline,false,virtual,game,light,projection);
                 } finally {
-                    try { if(shaders)ShaderReflection.end(); }
-                    finally { if(clipped!=null)clipped.close(); }
-                    RenderSystem.depthMask(oldDepthMask);
-                    mc.smartCull=oldSmartCull;glFrontFace(oldFront);redirect=null;main.bindWrite(true);game.resetProjectionMatrix(mainProjectionMatrix);
-                    
-                    mc.getEntityRenderDispatcher().prepare(mc.level,camera,mc.crosshairPickEntity);
+                    // Even if restoring shader history or closing the scissor fails,
+                    // the main camera must regain its render state.
+                    try {
+                        try { if(shaders)ShaderReflection.end(); }
+                        finally { if(clipped!=null)clipped.close(); }
+                    } finally {
+                        RenderSystem.depthMask(oldDepthMask);
+                        mc.smartCull=oldSmartCull;glFrontFace(oldFront);redirect=null;main.bindWrite(true);game.resetProjectionMatrix(mainProjectionMatrix);
+
+                        mc.getEntityRenderDispatcher().prepare(mc.level,camera,mc.crosshairPickEntity);
+                    }
                 }
                 COMPOSITE.drawMergedBatch(target.getColorTextureId(),main.width,main.height,vp,eye.x,eye.y,eye.z,surfaces);
                 completedPasses++;

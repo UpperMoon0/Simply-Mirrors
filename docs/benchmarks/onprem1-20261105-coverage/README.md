@@ -62,7 +62,7 @@ ordering, shader-active state, zero GL errors and a clean shutdown.
 
 - [Source-locked baseline summary, coverage OFF](off-summary.json)
 - [Source-locked optimized summary, coverage ON](on-summary.json)
-- [Earlier three-round full-screen GPU baseline](../BENCHMARKS-REAL-GPU-20261105.md)
+- [Earlier three-round full-screen GPU baseline](../../BENCHMARKS-REAL-GPU-20261105.md)
 
 Full per-frame JSON timing arrays, shader client/server logs, NVIDIA
 usage snapshots and nine original framebuffer PNGs remain on on-prem-1

@@ -5,7 +5,7 @@ It is NOT a Mesa compositor estimate or synthetic FPS measurement.
 
 ## On-prem-1
 
-Use an isolated checkout, Java 21 for Gradle, Python, and the existing
+Run only on the protected Windows graphics worker with `CI_GRAPHICS_AGENT=1` supplied by the worker. Use an isolated checkout, Java 21 for Gradle, Python, and the existing
 checksum-verified shader stack. The tested configuration is Forge 1.20.1,
 Oculus 1.8.0, Embeddium 0.3.31, and Complementary Reimagined r5.9.3.
 
@@ -67,7 +67,7 @@ within the same fixture.
 The protected native Windows graphics worker can run a serial paired comparison
 against the actual GitHub v0.1.1 Forge 1.20.1 release JAR:
 
-    python tools/paired_release_benchmark.py --candidate-jar PATH --candidate-sha256 SHA256 --shader-cache PATH --java-home JDK21 --run-name fps-UNIQUE --output PATH
+    python tools/paired_release_benchmark.py --candidate-jar PATH --candidate-sha256 SHA256 --shader-cache PATH --java-home JDK21 --run-name fps-example-01 --output PATH
 
 Prefer a short 720p shader-only screening using `--screening` before submitting
 the full matrix. Only the exact Forge production JAR emitted by the protected

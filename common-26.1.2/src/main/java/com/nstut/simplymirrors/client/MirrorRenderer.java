@@ -127,11 +127,16 @@ public final class MirrorRenderer {
                     RenderSystem.setProjectionMatrix(projectionBuffer.getBuffer(projection),ProjectionType.PERSPECTIVE);glFrontFace(GL_CW);
                     mc.levelRenderer.renderLevel(allocator,delta,false,state.cameraRenderState,reflectedView,fog,new Vector4f(color),sky,state.chunkSectionsToRender);
                 } finally {
-                    try { if(shaders)ShaderReflection.end(); }
-                    finally { if(clipped!=null)clipped.close(); }
-                    reflectionProjection=null;
-                    glFrontFace(oldFront);redirect=null;mv.popMatrix();
-                    RenderSystem.setGlobalSettingsUniform(savedGlobals);RenderSystem.setProjectionMatrix(savedProj,savedType);RenderSystem.setShaderFog(savedFog);
+                    // Even if restoring shader history or closing the scissor fails,
+                    // the main camera must regain its render state.
+                    try {
+                        try { if(shaders)ShaderReflection.end(); }
+                        finally { if(clipped!=null)clipped.close(); }
+                    } finally {
+                        reflectionProjection=null;
+                        glFrontFace(oldFront);redirect=null;mv.popMatrix();
+                        RenderSystem.setGlobalSettingsUniform(savedGlobals);RenderSystem.setProjectionMatrix(savedProj,savedType);RenderSystem.setShaderFog(savedFog);
+                    }
                 }
                 int oldDraw=glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
                 if(compositeFbo==0)compositeFbo=glGenFramebuffers();
@@ -148,7 +153,7 @@ public final class MirrorRenderer {
         } catch(RuntimeException exception) {
             failed=true;java.util.logging.Logger.getLogger("simply_mirrors").log(java.util.logging.Level.SEVERE,"Mirror reflection disabled for this world after a rendering error",exception);
         } finally {
-            mc.smartCull=oldSmartCull;reflectionProjection=null;ShaderReflection.end();
+            mc.smartCull=oldSmartCull;reflectionProjection=null;
             visible.clear();visible.addAll(savedVisible);
             redirect=null;RenderSystem.setGlobalSettingsUniform(savedGlobals);RenderSystem.setProjectionMatrix(savedProj,savedType);RenderSystem.setShaderFog(savedFog);
             if(sodium && !ShaderReflection.enabled())mc.levelRenderer.update(mc.gameRenderer.getMainCamera());

@@ -17,6 +17,9 @@ import subprocess
 import sys
 import time
 
+from gpu_lane import exclusive_graphics_lane
+from image_pixels import flattened_pixels
+from benchmark_cleanup import owned_gradle_server_wrapper_pids
 from shader_stack import prepare, install_pack
 from visual_smoke import Rcon, fixture, free_port, scene_file
 
@@ -81,34 +84,6 @@ def stop_tree(pid: int):
         subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        check=False)
-
-
-def owned_gradle_server_wrapper_pids(work: Path, run_name: str) -> list[int]:
-    """Find only THIS disposable run's orphaned Windows Gradle server launchers.
-
-    On Windows a .bat Popen may terminate while its JVM children survive;
-    waiting for the cmd.exe PID alone is not sufficient process cleanup.
-    This query NEVER matches the user's normal Java/Minecraft processes.
-    """
-    root = str(work).replace("'", "''")
-    tag = ("-PvisualRunName=" + run_name).replace("'", "''")
-    script = (
-        "$root='" + root + "';"
-        "$tag='" + tag + "';"
-        "Get-CimInstance Win32_Process | Where-Object {"
-        "$_.Name -eq 'java.exe' -and $_.CommandLine -and "
-        "$_.CommandLine.Contains('GradleWrapperMain') -and "
-        "$_.CommandLine.Contains($tag) -and "
-        "$_.CommandLine.IndexOf($root,[StringComparison]::OrdinalIgnoreCase) -ge 0"
-        "} | Select-Object -ExpandProperty ProcessId"
-    )
-    found = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-        capture_output=True, text=True, timeout=35, check=False)
-    if found.returncode != 0:
-        raise RuntimeError("Failed to enumerate only benchmark-owned server wrappers: "
-                           + found.stderr[-1500:])
-    return [int(line) for line in found.stdout.splitlines() if line.strip().isdigit()]
 
 
 def cleanup_owned_gradle_servers(work: Path, run_name: str):
@@ -179,9 +154,11 @@ def wait_result(path: Path, client_process: subprocess.Popen, client_log: Path, 
     raise TimeoutError(f"Timed out waiting for {path}:\n{log}")
 
 
-def validate_frame_pass_cadence(result):
+def validate_frame_pass_cadence(result, expected_scene=None):
     """Reject fast-but-missing reflection frames, including sparse dropouts."""
     scene = result["scenario"]
+    if expected_scene is not None and scene != expected_scene:
+        raise AssertionError(f"Expected scene {expected_scene}, got {scene}")
     if scene % 10 not in PASSES:
         raise AssertionError(f"Unexpected FPS scene {scene}")
     samples = result["samples"]
@@ -320,7 +297,21 @@ def prepare_binary_launch(base: list[str], root: Path, module: Path, run_dir: Pa
     return freeze_java_plan(plan, run_dir, module, role)
 
 
+def window_options(width: int, height: int) -> str:
+    return (f"-Dsimplymirrors.fpsExpectedWidth={width} "
+            f"-Dsimplymirrors.fpsExpectedHeight={height}")
+
+
+def changed_pixels(delta) -> int:
+    return sum(max(pixel) > 20 for pixel in flattened_pixels(delta))
+
+
 def main():
+    with exclusive_graphics_lane():
+        return run_benchmark()
+
+
+def run_benchmark():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", choices=["forge-1.20.1"], default="forge-1.20.1")
     parser.add_argument("--width", type=int, default=1280)
@@ -475,7 +466,8 @@ def main():
         if args.expanded_scenes:
             require_command(rcon, "scoreboard objectives add mirr_bench dummy")
         system_gpu(evidence, "before")
-        jvm = ("-Dsimplymirrors.fpsBenchmark=true -Dsimplymirrors.fpsOffscreen=true"
+        jvm = ("-Dsimplymirrors.fpsBenchmark=true -Dsimplymirrors.fpsOffscreen=true "
+               + window_options(args.width, args.height)
                + (" -Dsimplymirrors.fpsWithoutShaders=true" if args.without_shaders else "")
                + (" -Dsimplymirrors.gpuProfile=true" if args.profile_gpu else "")
                + (" -Dsimplymirrors.coverageScissor=false" if args.disable_coverage_scissor else ""))
@@ -555,7 +547,7 @@ def main():
                 print(f"FPS_STAGE round={round_index} measuring {label}", flush=True)
                 result = wait_result(client / "fps-evidence" / f"scene-{number}.json",
                                      client_process, client_log, 240)
-                validate_frame_pass_cadence(result)
+                validate_frame_pass_cadence(result, number)
                 if result["shaderActive"] is args.without_shaders or result["windowIconified"] or result["glError"] != 0:
                     raise RuntimeError("Invalid game/shader/GL measurement " + str(result))
                 if result["resolution"] != f"{args.width}x{args.height}":
@@ -596,7 +588,7 @@ def main():
                 region = (int(a.width*.35), int(a.height*.25),
                           int(a.width*.65), int(a.height*.75))
                 difference = ImageChops.difference(a.crop(region), b.crop(region))
-                changed = sum(max(pixel) > 20 for pixel in difference.getdata())
+                changed = changed_pixels(difference)
                 if changed < 1500:
                     raise AssertionError("One mirror did not change enough actual framebuffer pixels: " + str(changed))
             checks[str(round_index)] = {"singleMirrorChangedPixels": changed,
@@ -612,7 +604,7 @@ def main():
                     delta = ImageChops.difference(original.convert("RGB"), reflection.convert("RGB"))
                     w, h = delta.size
                     halves = [(w//5, h//3, w//2, 2*h//3), (w//2, h//3, 4*w//5, 2*h//3)]
-                    changes = [sum(max(pixel) > 20 for pixel in delta.crop(box).getdata()) for box in halves]
+                    changes = [changed_pixels(delta.crop(box)) for box in halves]
                     if min(changes) < 250:
                         raise AssertionError("Independent planes did not visibly reflect on both sides")
                 checks[str(round_index)]["independentPlaneChangedPixels"] = changes

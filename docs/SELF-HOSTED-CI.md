@@ -1,4 +1,6 @@
-# Self-hosted CI for Simply Mirrors
+# Legacy GitHub Actions runner configuration
+
+This document records the original runner setup. For the current Jenkins release process see [Releasing Simply Mirrors](releasing.md). The historical host assignments below do not establish current availability.
 
 All Build, Visual, Shader and release-bundle jobs use the private `UpperMoon0/NsTut-Actions-Runner` just-in-time Linux fleet. Build/release jobs are pinned to `cloud-1`, and all offscreen Mesa/Xvfb visual and shader jobs are pinned to `on-prem-1`:
 

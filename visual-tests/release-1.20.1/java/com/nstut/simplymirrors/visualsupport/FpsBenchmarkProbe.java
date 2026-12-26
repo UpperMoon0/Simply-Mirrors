@@ -9,6 +9,7 @@ import org.lwjgl.glfw.GLFW;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -37,7 +38,15 @@ public final class FpsBenchmarkProbe {
         // Keep the benchmark on the current GPU without obscuring the user's screen.
         // The GLFW window remains non-minimized, and actual shader passes still run.
         if (!relocated && Boolean.getBoolean("simplymirrors.fpsOffscreen")) {
-            GLFW.glfwSetWindowPos(mc.getWindow().getWindow(), -15000, -15000);
+            long handle = mc.getWindow().getWindow();
+            // Windows may subtract decorations from the requested framebuffer size.
+            int nativeWidth = Integer.getInteger("simplymirrors.fpsExpectedWidth", 0);
+            int nativeHeight = Integer.getInteger("simplymirrors.fpsExpectedHeight", 0);
+            if (nativeWidth > 0 && nativeHeight > 0) {
+                GLFW.glfwSetWindowAttrib(handle, GLFW.GLFW_DECORATED, GLFW.GLFW_FALSE);
+                GLFW.glfwSetWindowSize(handle, nativeWidth, nativeHeight);
+            }
+            GLFW.glfwSetWindowPos(handle, -15000, -15000);
             relocated = true;
         }
         mc.options.enableVsync().set(false);
@@ -184,9 +193,12 @@ public final class FpsBenchmarkProbe {
         json.append("]\n}\n");
         VisualCapture.save(mc.getMainRenderTarget().getColorTextureId(), width, height,
                 evidence.resolve("scene-" + scene + ".png"));
-        // Write result LAST; the orchestrator treats it as the completed marker.
-        Files.write(evidence.resolve("scene-" + scene + ".json"),
-                json.toString().getBytes(StandardCharsets.UTF_8));
+        // The orchestrator parses the result as soon as it sees the file.
+        Path result = evidence.resolve("scene-" + scene + ".json");
+        Path pending = evidence.resolve("scene-" + scene + ".json.pending");
+        Files.write(pending, json.toString().getBytes(StandardCharsets.UTF_8));
+        Files.move(pending, result, StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING);
         System.out.println("SIMPLY_MIRRORS_FPS_RESULT scenario=" + scene
                 + " samples=" + durations.size() + " fps=" + averageFps
                 + " p95ms=" + p95Ms + " passes=" + totalPasses);

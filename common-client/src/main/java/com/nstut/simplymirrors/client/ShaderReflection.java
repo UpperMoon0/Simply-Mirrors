@@ -22,6 +22,9 @@ public final class ShaderReflection {
                 public int find(int program, String name) { return glGetUniformLocation(program, name); }
             };
     private static int location(int program, String name) {
+        // Iris updates uniforms for the main camera too. Outside a mirror pass
+        // program IDs can be recycled on reload before our next begin/end.
+        if (cameraUniforms == null) return glGetUniformLocation(program, name);
         return UNIFORM_LOCATIONS.get(program, name, LOCATION_LOOKUP);
     }
     private static final CameraUniformOverrides.Uniforms UNIFORMS = new CameraUniformOverrides.Uniforms() {
@@ -79,8 +82,11 @@ public final class ShaderReflection {
             finally {
                 try {
                     try {if(framebufferParity!=null)framebufferParity.close();}
-                    finally {if(renderTargets!=null)renderTargets.close();
-                        if(Boolean.getBoolean("simplymirrors.historyTextureRedirect"))clearIrisSamplers();}
+                    finally {
+                        boolean redirected = GlHistoryTextureRedirect.active();
+                        try { if(renderTargets!=null)renderTargets.close(); }
+                        finally { if(redirected)clearIrisSamplers(); }
+                    }
                 }
                 finally {framebufferParity=null;renderTargets=null;cameraUniforms=null;capturedCamera=null;updatingCamera=null;camera=null;plane=null;projection=null;suspensions=0;UNIFORM_LOCATIONS.clear();glDisable(GL_CLIP_DISTANCE0);}
             }

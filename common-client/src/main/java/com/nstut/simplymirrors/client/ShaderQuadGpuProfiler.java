@@ -27,7 +27,8 @@ public final class ShaderQuadGpuProfiler {
     private ShaderQuadGpuProfiler() { }
 
     public static void begin() {
-        if (!ENABLED || MirrorRenderer.redirect == null) return;
+        // Only the instrumented renderer polls and releases query objects.
+        if (!ENABLED || MirrorRenderer.redirect == null || !MirrorGpuProfiler.recording()) return;
         int program = glGetInteger(GL_CURRENT_PROGRAM);
         String name = ReflectionScissor.profileProgramName(program);
         if (name == null) name = "unknown-" + program;
