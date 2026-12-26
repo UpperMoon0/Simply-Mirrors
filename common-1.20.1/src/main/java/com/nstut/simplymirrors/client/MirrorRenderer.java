@@ -26,10 +26,11 @@ import static org.lwjgl.opengl.GL33.*;
 public final class MirrorRenderer {
     public static RenderTarget redirect;
     // World-body renderers can consult the global camera instead of the render argument.
-    private static final boolean YSM=MirrorRenderer.class.getResource("/yes_steve_model.mixins.json")!=null;
+    private static final boolean YSM=MirrorRenderer.class.getClassLoader().getResource("yes_steve_model.mixins.json")!=null;
     private static Camera modelCamera;
     public static boolean reflectedModelView() {
-        return modelCamera!=null && RenderSystem.isOnRenderThread();
+        // Iris temporarily switches back to the real camera while updating uniforms.
+        return modelCamera!=null && ShaderReflection.camera==modelCamera && RenderSystem.isOnRenderThread();
     }
     static int redirectColorTextureId() { return redirect.getColorTextureId(); }
     public static long completedPasses;

@@ -8,6 +8,15 @@ VERSIONS=("1.16.5","1.20.1","1.21.1","26.1.2")
 
 
 class RendererAdapterContractTests(unittest.TestCase):
+    def test_ysm_detection_and_camera_scope(self):
+        client=ROOT/"common-1.20.1/src/main/java/com/nstut/simplymirrors/client"
+        source=(client/"MirrorRenderer.java").read_text()
+        # Forge loads mods as separate modules. Class.getResource searches just our own.
+        self.assertIn('getClassLoader().getResource("yes_steve_model.mixins.json")',source)
+        self.assertIn("modelCamera!=null && ShaderReflection.camera==modelCamera",source)
+        self.assertRegex(source,r"finally\s*\{\s*modelCamera=null;\s*ShaderReflection.camera=oldCamera;")
+        self.assertIn("MirrorRenderer.reflectedModelView()", (client/"mixin/YsmPerspectiveMixin.java").read_text())
+
     def test_all_adapters_apply_limit_after_visibility(self):
         for version in VERSIONS:
             with self.subTest(version=version):

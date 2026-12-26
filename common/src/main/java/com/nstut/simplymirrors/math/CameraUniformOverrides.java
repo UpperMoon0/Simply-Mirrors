@@ -40,7 +40,7 @@ public final class CameraUniformOverrides {
         this.uniforms=uniforms;
         matrices=new float[][] {reflectedView.clone(),MirrorMatrices.inverse(reflectedView),
                 projection.clone(),MirrorMatrices.inverse(projection)};
-        previousMatrices=new float[][] {previousReflectedView.clone(),MirrorMatrices.inverse(previousReflectedView),
+        previousMatrices=!previousValid?matrices:new float[][] {previousReflectedView.clone(),MirrorMatrices.inverse(previousReflectedView),
                 previousReflectedProjection.clone(),MirrorMatrices.inverse(previousReflectedProjection)};
         viewChange=MirrorMatrices.multiply(reflectedView,MirrorMatrices.inverse(mainView));
         eye=reflectedEye.clone();
@@ -85,8 +85,7 @@ public final class CameraUniformOverrides {
             this.id = id;
             for (int i=0; i<MATRICES.length; i++) {
                 capture(MATRICES[i], 16, matrices[i]);
-                // Reproject the actual prior main-camera frame across the same mirror
-                // plane. Zero velocity is only used for the first frame in a world.
+                // Match the current eye and matrices if any plane in the path lacks history.
                 capture(PREVIOUS[i], 16, previousMatrices[i]);
             }
             for (String name : SHADOWS) {

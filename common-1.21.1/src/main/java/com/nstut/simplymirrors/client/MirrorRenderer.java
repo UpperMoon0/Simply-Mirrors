@@ -76,7 +76,7 @@ public final class MirrorRenderer {
         float[][] depthVP=new float[ReflectionPlan.MAX_DEPTH+1][];
         try {
             boolean experiment=settings.cache||settings.reproject||settings.lod||settings.hybrid;
-            boolean shaderMode=experiment && ShaderReflection.enabled();
+            boolean shaderMode=ShaderReflection.enabled();
             // Keep native dimensions. Vanilla entity passes can restore the window viewport.
             if(targets[0]!=null && (targets[0].width!=main.width || targets[0].height!=main.height))releaseTargets();
             boolean reuse=false;
@@ -107,7 +107,10 @@ public final class MirrorRenderer {
                     RenderTarget destination=depth==0?main:targets[depth-1];
                     float[] parentVP=depth==0?vp:depthVP[depth-1];
                     if(depth!=0 || reuse)destination.bindWrite(true);
-                    COMPOSITE.drawView(target.getColorTextureId(),main.width,main.height,
+                    if(depth>0 && shaderMode && (surfaces.get(0).moving() || pass.parent.faces.get(0).moving()))
+                        COMPOSITE.drawClipped(target.getColorTextureId(),main.width,main.height,
+                                parentVP,viewer[0],viewer[1],viewer[2],surfaces,settings,pass.parent.faces.get(0));
+                    else COMPOSITE.drawView(target.getColorTextureId(),main.width,main.height,
                             parentVP,viewer[0],viewer[1],viewer[2],surfaces,settings,REUSE.warp,
                             steps.size()==2 && settings.hybrid && settings.plainView(surfaces));
                     if(depth!=0)main.bindWrite(true);
@@ -117,7 +120,7 @@ public final class MirrorRenderer {
                 // Iris reuses this target's depth in its gbuffer FBOs. Match the
                 // real camera's depth storage format before any reflected shader draw.
                 // Shader-OFF keeps the original vanilla allocation unmodified.
-                if(ShaderReflection.enabled() && DepthTextureParity.match(
+                if(shaderMode && DepthTextureParity.match(
                         main.getDepthTextureId(), target.getDepthTextureId(),
                         target.width, target.height)) {
                     java.util.logging.Logger.getLogger("simply_mirrors").info(
@@ -128,7 +131,7 @@ public final class MirrorRenderer {
                 double[] reflected=pass.eye;
                 Vec3 reflectedEye=new Vec3(reflected[0],reflected[1],reflected[2]);
                 Matrix4f reflectedView=matrix(pass.view);
-                boolean shaders=ShaderReflection.enabled();
+                boolean shaders=shaderMode;
                 Matrix4f projection=shaders?matrix(proj):matrix(MirrorMatrices.oblique(proj,array(reflectedView),surface.worldNx,surface.worldNy,surface.worldNz,
                     surface.cx-reflected[0],surface.cy-reflected[1],surface.cz-reflected[2],false));
                 if(pass.hasChildren())depthVP[depth]=MirrorMatrices.multiply(array(projection),pass.view);

@@ -20,6 +20,7 @@ final class SableMirrors {
     private static Api api;
     private static boolean checked;
     private static long lastScan=Long.MIN_VALUE;
+    private static long retryAfter;
 
     private static final class Api {
         final Method container,all,plot,chunks,chunk,pose,transform,removed,id;
@@ -56,7 +57,11 @@ final class SableMirrors {
         }
     }
 
-    static void reset() { mirrors.clear();lastScan=Long.MIN_VALUE; }
+    static void reset() {
+        mirrors.clear();
+        lastScan=Long.MIN_VALUE;
+        retryAfter=0;
+    }
 
     static List<MirrorSurface> collect(Level level,Vec3 eye,List<MirrorSurface> fixed) {
         try {
@@ -70,12 +75,13 @@ final class SableMirrors {
                 api=new Api();
             }
             if(api==null)return fixed;
+            if(retryAfter!=0 && System.nanoTime()-retryAfter<0)return fixed;
             Object levels=api.container.invoke(null,level);
-            if(levels==null)return fixed;
+            if(levels==null) { reset();return fixed; }
             long tick=level.getGameTime();
             if(tick!=lastScan) { api.scan(levels);lastScan=tick; }
             if(mirrors.isEmpty())return fixed;
-            List<MirrorSurface> result=new ArrayList<>(fixed);
+            List<MirrorSurface> result=null;
             for(Map.Entry<Object,List<BlockPos>> entry:mirrors.entrySet()) {
                 Object sub=entry.getKey();
                 if((boolean)api.removed.invoke(sub))continue;
@@ -86,6 +92,7 @@ final class SableMirrors {
                     double x=pos.getX()+.5,y=pos.getY()+.5,z=pos.getZ()+.5;
                     Vector3d center=api.point(pose,x,y,z);
                     if(center.distanceSquared(eye.x,eye.y,eye.z)>34*34)continue;
+                    if(result==null)result=new ArrayList<>(fixed);
                     Vector3d i=api.point(pose,x+1,y,z).sub(center);
                     Vector3d j=api.point(pose,x,y+1,z).sub(center);
                     Vector3d k=api.point(pose,x,y,z+1).sub(center);
@@ -105,11 +112,14 @@ final class SableMirrors {
                     }
                 }
             }
+            if(result==null)return fixed;
             result.sort(Comparator.comparingDouble(s->MirrorRenderer.distance(s,eye)));
             return result;
         } catch(ReflectiveOperationException | LinkageError | RuntimeException failure) {
             Logger.getLogger("simply_mirrors").warning("Sable mirror integration unavailable: "+failure);
-            api=null;reset();
+            // An unavailable API stays disabled. A transient world or plot failure can recover.
+            reset();
+            if(api!=null)retryAfter=System.nanoTime()+5_000_000_000L;
             return fixed;
         }
     }

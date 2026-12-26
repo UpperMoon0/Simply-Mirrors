@@ -52,6 +52,41 @@ public class MovingMirrorTest {
         assertFalse(moved.history(history.advance(I,P,.5,.5,0)).valid);
     }
 
+    @Test public void tiltedChildCanCrossTheParentPlane() {
+        MirrorSurface parent=face(0,"first",2,0);
+        MirrorSurface tilted=face(0,"second",2.1,Math.PI*.75);
+        List<ReflectionPlan.Step> steps=plan(parent,tilted);
+        assertTrue(steps.size()>=4);
+        assertSame(tilted,steps.get(1).camera.faces.get(0));
+        assertEquals(2,plan(parent,face(0,"second",2.5,Math.PI*.75)).size());
+        assertEquals(2,plan(parent,face(0,"second",2,Math.PI)).size());
+    }
+
+    @Test public void recursiveHistoryRequiresEachMovingPlaneFromLastFrame() {
+        MirrorTemporalHistory history=new MirrorTemporalHistory();
+        MirrorSurface near=face(0,"first",2,0),far=face(0,"second",-2,Math.PI);
+        List<ReflectionPlan.Step> steps=plan(near,far);
+        assertEquals(6,steps.size());
+        ReflectionPlan.View nested=steps.get(1).camera;
+        assertEquals(-8,nested.eye[2],1e-6);
+        history.advance(I,P,.5,.5,0);
+        history.remember(face(0,"first",3,0));
+        history.remember(face(0,"different",-3,Math.PI));
+        MirrorTemporalHistory.Frame prior=history.advance(I,P,.5,.5,0);
+        assertTrue(steps.get(0).camera.history(prior).valid);
+        assertFalse(nested.history(prior).valid);
+        assertFalse(steps.get(2).camera.history(prior).valid);
+
+        history.remember(face(0,"first",3,0));
+        history.remember(face(0,"second",-3,Math.PI));
+        prior=history.advance(I,P,.5,.5,0);
+        assertTrue(nested.history(prior).valid);
+        assertEquals(-12,nested.history(prior).eye[2],1e-6);
+        assertEquals(18,steps.get(2).camera.history(prior).eye[2],1e-6);
+        // A skipped frame must not resurrect an older plane when it reappears.
+        assertFalse(nested.history(history.advance(I,P,.5,.5,0)).valid);
+    }
+
     @Test public void movingGlassNeverReusesThePreviousTarget() {
         ReflectionReuse reuse=new ReflectionReuse();
         MirrorOptions defaults=new MirrorOptions(new Properties());

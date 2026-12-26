@@ -8,8 +8,7 @@ public final class MirrorTemporalHistory {
     private Frame last;
 
     public Frame advance(float[] view, float[] projection, double eyeX, double eyeY, double eyeZ) {
-        Frame current=new Frame(view,projection,eyeX,eyeY,eyeZ,false);
-        Frame previous=last==null?current:last;
+        Frame previous=last==null?new Frame(view,projection,eyeX,eyeY,eyeZ,false):last;
         last=new Frame(view,projection,eyeX,eyeY,eyeZ,true);
         return previous;
     }
@@ -33,14 +32,22 @@ public final class MirrorTemporalHistory {
             this.x=x;this.y=y;this.z=z;
         }
         private java.util.Map<String,MirrorSurface> moving;
-        MirrorSurface previous(MirrorSurface face) {
-            return face.moving() && moving!=null ? moving.getOrDefault(face.planeKey(),face) : face;
+        private MirrorSurface previous(MirrorSurface face) {
+            return !face.moving()?face:moving==null?null:moving.get(face.planeKey());
+        }
+        Pose reflect(Pose parent,MirrorSurface current) {
+            MirrorSurface prior=previous(current);
+            MirrorSurface surface=prior==null?current:prior;
+            return parent==null?first(surface,prior!=null):parent.reflect(surface,prior!=null);
         }
         public Pose reflect(MirrorSurface surface) {
+            return reflect(null,surface);
+        }
+        private Pose first(MirrorSurface surface,boolean known) {
             float[] reflectedView=MirrorMatrices.multiply(view,
                     ReflectionTransform.matrix(surface.worldNx,surface.worldNy,surface.worldNz));
             double[] eye=surface.plane().reflectPoint(x,y,z);
-            return new Pose(reflectedView,projection.clone(),new double[]{x,y,z},eye,valid);
+            return new Pose(reflectedView,projection.clone(),new double[]{x,y,z},eye,valid && known);
         }
     }
 
@@ -49,9 +56,9 @@ public final class MirrorTemporalHistory {
         public final double[] mainEye,eye;
         public final boolean valid;
         /** Reflect the previous virtual camera through the complete current path. */
-        public Pose reflect(MirrorSurface s) {
+        private Pose reflect(MirrorSurface s,boolean known) {
             return new Pose(MirrorMatrices.multiply(view,ReflectionTransform.matrix(s.worldNx,s.worldNy,s.worldNz)),
-                    projection,mainEye,s.plane().reflectPoint(eye[0],eye[1],eye[2]),valid);
+                    projection,mainEye,s.plane().reflectPoint(eye[0],eye[1],eye[2]),valid && known);
         }
         private Pose(float[] view,float[] projection,double[] mainEye,double[] eye,boolean valid) {
             this.view=view;this.projection=projection;

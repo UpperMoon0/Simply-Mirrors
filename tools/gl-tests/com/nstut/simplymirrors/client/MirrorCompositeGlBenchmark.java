@@ -83,6 +83,15 @@ public final class MirrorCompositeGlBenchmark {
         MirrorOptions plain=new MirrorOptions(new java.util.Properties());
         composite.drawView(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,plain,id,false);
         int before=pixel(320,320);
+        MirrorSurface split=new MirrorSurface(faces.get(0),"parent",new double[]{.5,.5,0},
+                new double[]{1,0,0},new double[12]);
+        for(MirrorOptions style:Arrays.asList(plain,new MirrorOptions(props))) {
+            glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+            composite.drawClipped(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,style,split);
+            if(pixel(260,320)!=0 || pixel(380,320)==0 || glIsEnabled(GL_CLIP_DISTANCE0))
+                throw new AssertionError("Nested tile crosses its parent clip plane");
+        }
+        glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         id[12]=.25f;
         composite.drawView(texture,WIDTH,HEIGHT,MATRIX,.5,.5,0,faces,plain,id,false);
         if(pixel(320,320)==before || pixel(240,320)!=before)throw new AssertionError("History ray mapping");
