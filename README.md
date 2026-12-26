@@ -4,7 +4,9 @@
 
 Simply Mirrors adds a frameless mirror block to Minecraft. All six faces reflect the world around them, including players, mobs and nearby buildings. Place blocks side by side for a wall mirror, tile a floor or hang a reflective ceiling. You can build a frame from any blocks you like.
 
-![A player and colored blocks reflected in a wall of mirrors](docs/images/mirror-frameless.png)
+![A wall mirror reflects a player holding a sunflower, hanging lanterns and cherry trees](docs/images/garden-mirror.jpg)
+
+*Captured with Complementary Reimagined. Shaders are optional.*
 
 ## Getting started
 
@@ -17,8 +19,6 @@ Simply Mirrors adds a frameless mirror block to Minecraft. All six faces reflect
 Mirrors show loaded terrain and entities within view. By default, the renderer draws up to six visible mirror planes within 32 blocks of the camera. A flat wall of mirrors shares one reflection. If performance drops, try keeping fewer differently angled or offset mirrors in view. Facing mirrors reflect each other. By default, a reflection can contain two more reflections. Each extra view costs rendering time.
 
 Shader packs are optional. For shader reflections, install a compatible Iris or Oculus setup and a shader pack on the client. See the [compatibility table](docs/development.md#development-client) and [shader guide](docs/shader-validation.md) for supported combinations and limitations.
-
-![A room reflected in a mirror with Complementary Reimagined enabled](docs/images/mirror-complementary-neoforge-26.png)
 
 ## Customizing mirrors
 

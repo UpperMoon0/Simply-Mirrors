@@ -2,6 +2,10 @@
 
 Build a full-length mirror, a mirrored hallway or a ceiling that reflects the room below. Simply Mirrors adds a frameless block with live reflections on **all six sides**, including the top and bottom. You can see your character, other players, mobs and the surrounding world.
 
+![A wall mirror reflects a player holding a sunflower, hanging lanterns and cherry trees](https://raw.githubusercontent.com/UpperMoon0/Simply-Mirrors/main/docs/images/garden-mirror.jpg)
+
+*Captured with Complementary Reimagined. Shaders are optional.*
+
 ## Crafting and building
 
 Surround **one iron ingot with eight glass blocks** in a crafting table to make one mirror. In Creative, find it in the **Simply Mirrors** tab.
