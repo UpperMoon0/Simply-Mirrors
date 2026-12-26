@@ -147,7 +147,9 @@ public final class GlMirrorComposite implements AutoCloseable {
             if(hybrid && (long)w*h*8<=(64L<<20) && glGetInteger(GL_SAMPLES)==0 &&
                     glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING)==0) {
                 glBindFramebuffer(GL_READ_FRAMEBUFFER,glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING));
-                if(glGetInteger(GL_READ_BUFFER)!=GL_NONE && glGetInteger(GL_DEPTH_BITS)>0) {
+                if(glGetInteger(GL_READ_BUFFER)!=GL_NONE && glGetFramebufferAttachmentParameteri(GL_READ_FRAMEBUFFER,
+                        glGetInteger(GL_READ_FRAMEBUFFER_BINDING)==0?GL_DEPTH:GL_DEPTH_ATTACHMENT,
+                        GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE)>0) {
                     if(w!=sceneW||h!=sceneH)releaseScene();
                     for(int i=0;i<2;i++) {
                         glActiveTexture(GL_TEXTURE1+i);
@@ -179,7 +181,7 @@ public final class GlMirrorComposite implements AutoCloseable {
     }
 
     private static int reconstruction(boolean hybrid) {
-        String vs="#version 150\\nin vec4 Position;uniform mat4 Warp;out vec4 prior;"+
+        String vs="#version 150\nin vec4 Position;uniform mat4 Warp;out vec4 prior;"+
                 "void main(){gl_Position=Position;prior=Warp*Position;}";
         String march="uniform sampler2D Scene,Depth;uniform mat4 VP,Inv;uniform vec3 N;"+
                 "vec3 pointAt(vec2 uv,float z){vec4 p=Inv*vec4(uv*2.-1.,z*2.-1.,1.);return p.xyz/p.w;}"+
@@ -192,7 +194,7 @@ public final class GlMirrorComposite implements AutoCloseable {
                 "if(dot(hit-start,N)<.04)continue;float gap=length(q)-length(hit);"+
                 "if(gap>=0.&&gap<.05+.025*t)return textureLod(Scene,uv,0.);"+
                 "if(gap>.05+.025*t)break;}return planar;}";
-        return link(vs,"#version 150\\nuniform sampler2D Reflection;uniform vec2 Size;in vec4 prior;out vec4 FragColor;"+
+        return link(vs,"#version 150\nuniform sampler2D Reflection;uniform vec2 Size;in vec4 prior;out vec4 FragColor;"+
                 (hybrid?march:"vec4 resolve(vec4 p){return p;}")+
                 "void main(){FragColor=resolve(texture(Reflection,prior.xy/prior.w*.5+.5));}");
     }
