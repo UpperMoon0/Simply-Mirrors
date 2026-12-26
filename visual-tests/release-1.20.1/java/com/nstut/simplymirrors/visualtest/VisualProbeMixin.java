@@ -43,7 +43,7 @@ public abstract class VisualProbeMixin {
     @Inject(method="runTick",at=@At("TAIL"))
     private void simplymirrors$probe(CallbackInfo ci) throws Exception {
         if(simplymirrors$done)return;Minecraft mc=Minecraft.getInstance();
-        if(simplymirrors$frames++==0) {mc.options.onboardAccessibility=false;mc.options.pauseOnLostFocus=false;mc.options.renderDistance().set(4);mc.options.bobView().set(false);mc.options.framerateLimit().set(Boolean.getBoolean("simplymirrors.fpsBenchmark")?260:30);mc.options.hideGui=true;if(Boolean.getBoolean("simplymirrors.fpsBenchmark"))FpsBenchmarkProbe.prepareWindow(mc);else if(Boolean.getBoolean("simplymirrors.visualOffscreen"))GLFW.glfwSetWindowPos(mc.getWindow().getWindow(),-15000,-15000);}
+        if(simplymirrors$frames++==0) {mc.options.onboardAccessibility=false;mc.options.pauseOnLostFocus=false;mc.options.renderDistance().set(java.nio.file.Files.exists(mc.gameDirectory.toPath().resolve("paired-yaw.flag"))?12:4);mc.options.bobView().set(false);mc.options.framerateLimit().set(Boolean.getBoolean("simplymirrors.fpsBenchmark")?260:30);mc.options.hideGui=true;if(Boolean.getBoolean("simplymirrors.fpsBenchmark"))FpsBenchmarkProbe.prepareWindow(mc);else if(Boolean.getBoolean("simplymirrors.visualOffscreen"))GLFW.glfwSetWindowPos(mc.getWindow().getWindow(),-15000,-15000);}
         if(mc.player==null||mc.level==null) {
             boolean quickPlay = Boolean.getBoolean("simplymirrors.fpsBenchmark")
                     && Boolean.getBoolean("simplymirrors.benchmarkQuickPlay");
