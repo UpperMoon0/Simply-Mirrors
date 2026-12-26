@@ -17,6 +17,8 @@ public final class ReflectionPlan {
     }
 
     public static final class View {
+        private boolean children;
+        public boolean hasChildren() { return children; }
         public final View parent;
         public final int depth;
         public final List<MirrorSurface> faces;
@@ -134,6 +136,7 @@ public final class ReflectionPlan {
                 if(group.area()*width*height<16)continue;
                 remaining--;
             }
+            from.children=true;
             View next=new View(from,group,projection);
             steps.add(new Step(next,false));
             if(next.depth<depth && remaining>0)expand(next,candidates,exposed);

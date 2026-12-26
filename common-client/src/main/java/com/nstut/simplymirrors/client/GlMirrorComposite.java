@@ -19,7 +19,7 @@ import static org.lwjgl.opengl.GL33.*;
 
 /** Projectively samples the reflection at its screen-space location, retaining the world's depth test. */
 public final class GlMirrorComposite implements AutoCloseable {
-    private int program, vao, vbo;
+    private int program, styled, vao, vbo;
     private final int[] queries=new int[12];
     private final ByteBuffer colorMask=BufferUtils.createByteBuffer(4);
     private int issued;
@@ -170,12 +170,14 @@ public final class GlMirrorComposite implements AutoCloseable {
                 }
             }
             vertices.flip();glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDepthMask(false);glDisable(GL_CULL_FACE);glDisable(GL_BLEND);
-            glUseProgram(program);glUniform1i(glGetUniformLocation(program,"Reflection"),0);glUniform2f(glGetUniformLocation(program,"Size"),width,height);
-            glUniform1i(glGetUniformLocation(program,"Shape"),finish==null?0:finish.shape);
-            glUniform1f(glGetUniformLocation(program,"Rim"),finish==null?0:finish.rim);
+            if(finish!=null && styled==0)styled=shapedProgram();
+            int active=finish==null?program:styled;
+            glUseProgram(active);glUniform1i(glGetUniformLocation(active,"Reflection"),0);glUniform2f(glGetUniformLocation(active,"Size"),width,height);
             if(finish!=null) {
+                glUniform1i(glGetUniformLocation(active,"Shape"),finish.shape);
+                glUniform1f(glGetUniformLocation(active,"Rim"),finish.rim);
                 int rgb=finish.color;
-                glUniform3f(glGetUniformLocation(program,"Metal"),(rgb>>16)/255f,((rgb>>8)&255)/255f,(rgb&255)/255f);
+                glUniform3f(glGetUniformLocation(active,"Metal"),(rgb>>16)/255f,((rgb>>8)&255)/255f,(rgb&255)/255f);
             }
             glBindTexture(GL_TEXTURE_2D,texture);glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,vbo);glBufferData(GL_ARRAY_BUFFER,vertices,GL_STREAM_DRAW);
             glDrawArrays(GL_TRIANGLES,0,Math.multiplyExact(surfaces.size(),6));
@@ -187,11 +189,23 @@ public final class GlMirrorComposite implements AutoCloseable {
     }
     private static void set(int state,boolean enabled) { if(enabled)glEnable(state);else glDisable(state); }
     private void initialize() {
+        program=plainProgram();
+        int oldVao=glGetInteger(GL_VERTEX_ARRAY_BINDING),oldBuffer=glGetInteger(GL_ARRAY_BUFFER_BINDING);
+        try {
+            vao=glGenVertexArrays();vbo=glGenBuffers();glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,vbo);
+            glVertexAttribPointer(0,4,GL_FLOAT,false,16,0L);glEnableVertexAttribArray(0);
+        } finally { glBindBuffer(GL_ARRAY_BUFFER,oldBuffer);glBindVertexArray(oldVao); }
+    }
+    private static int plainProgram() {
+        return link("#version 150\nin vec4 Position;void main(){gl_Position=Position;}",
+                "#version 150\nuniform sampler2D Reflection;uniform vec2 Size;out vec4 FragColor;void main(){FragColor=texture(Reflection,gl_FragCoord.xy/Size);}");
+    }
+    private static int shapedProgram() {
         // The two triangles always use corner order 012,023. Derive tile UV
         // in the shader without widening the persistent screen-space buffer.
-        int vertex=shader(GL_VERTEX_SHADER,"#version 150\nin vec4 Position;out vec2 uv;"+
-                "void main(){int i=gl_VertexID%6;uv=vec2(i==1||i==2||i==4,i==2||i>=4);gl_Position=Position;}");
-        int fragment=shader(GL_FRAGMENT_SHADER,"#version 150\n"+
+        return link("#version 150\nin vec4 Position;out vec2 uv;"+
+                "void main(){int i=gl_VertexID%6;uv=vec2(i==1||i==2||i==4,i==2||i>=4);gl_Position=Position;}",
+                "#version 150\n"+
                 "uniform sampler2D Reflection;uniform vec2 Size;uniform int Shape;uniform float Rim;"+
                 "uniform vec3 Metal;in vec2 uv;out vec4 FragColor;"+
                 "void main(){vec2 p=uv*2.-1.;vec2 a=abs(p);float d=max(a.x,a.y);"+
@@ -203,13 +217,24 @@ public final class GlMirrorComposite implements AutoCloseable {
                 "if(Rim>0.&&d>1.-2.*Rim){float bevel=(1.-d)/Rim;"+
                 "FragColor=vec4(Metal*(.68+.38*(1.-abs(bevel-1.))+.13*p.y),1.);return;}"+
                 "FragColor=texture(Reflection,gl_FragCoord.xy/Size);}");
-        int oldVao=glGetInteger(GL_VERTEX_ARRAY_BINDING),oldBuffer=glGetInteger(GL_ARRAY_BUFFER_BINDING);
+    }
+    private static int link(String vs,String fs) {
+        int vertex=shader(GL_VERTEX_SHADER,vs),fragment=0;
         try {
-            program=glCreateProgram();glAttachShader(program,vertex);glAttachShader(program,fragment);glBindAttribLocation(program,0,"Position");glLinkProgram(program);
-            if(glGetProgrami(program,GL_LINK_STATUS)==GL_FALSE)throw new IllegalStateException(glGetProgramInfoLog(program));
-            vao=glGenVertexArrays();vbo=glGenBuffers();glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,vbo);
-            glVertexAttribPointer(0,4,GL_FLOAT,false,16,0L);glEnableVertexAttribArray(0);
-        } finally { glDeleteShader(vertex);glDeleteShader(fragment);glBindBuffer(GL_ARRAY_BUFFER,oldBuffer);glBindVertexArray(oldVao); }
+            fragment=shader(GL_FRAGMENT_SHADER,fs);
+            int id=glCreateProgram();
+            glAttachShader(id,vertex);glAttachShader(id,fragment);
+            glBindAttribLocation(id,0,"Position");glLinkProgram(id);
+            if(glGetProgrami(id,GL_LINK_STATUS)==GL_FALSE) {
+                String log=glGetProgramInfoLog(id);
+                glDeleteProgram(id);
+                throw new IllegalStateException(log);
+            }
+            return id;
+        } finally {
+            glDeleteShader(vertex);
+            if(fragment!=0)glDeleteShader(fragment);
+        }
     }
     private static int shader(int type,String source) {
         int shader=glCreateShader(type);glShaderSource(shader,source);glCompileShader(shader);
@@ -221,5 +246,5 @@ public final class GlMirrorComposite implements AutoCloseable {
             queries[i]=0;
         }
         issued=0;
-        if(vbo!=0)glDeleteBuffers(vbo);if(vao!=0)glDeleteVertexArrays(vao);if(program!=0)glDeleteProgram(program);vbo=vao=program=0;staging=null;meshes.clear(); }
+        if(vbo!=0)glDeleteBuffers(vbo);if(vao!=0)glDeleteVertexArrays(vao);if(program!=0)glDeleteProgram(program);if(styled!=0)glDeleteProgram(styled);vbo=vao=program=styled=0;staging=null;meshes.clear(); }
 }

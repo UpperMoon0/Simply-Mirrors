@@ -141,7 +141,7 @@ public final class MirrorRenderer {
                 boolean shaders=ShaderReflection.enabled();
                 Matrix4f projection=shaders?new Matrix4f(renderedProjection):new Matrix4f().set(MirrorMatrices.oblique(proj,reflectedView.get(new float[16]),s.nx,s.ny,s.nz,
                         s.cx-reflected[0],s.cy-reflected[1],s.cz-reflected[2],RenderSystem.getDevice().isZZeroToOne()));
-                depthVP[depth]=MirrorMatrices.multiply(projection.get(new float[16]),pass.view);
+                if(pass.hasChildren())depthVP[depth]=MirrorMatrices.multiply(projection.get(new float[16]),pass.view);
                 Camera virtual=new ReflectionCamera(reflectedView);virtual.setLevel(mc.level);virtual.setEntity(mc.getCameraEntity());virtual.update(delta);
                 CameraAccessor ca=(CameraAccessor)(Object)virtual;ca.simplymirrors$position(reflectedEye);
                 ca.simplymirrors$rotation(pass.yaw,pass.pitch);

@@ -90,10 +90,10 @@ public final class MirrorRenderer {
                 if(step.composite) {
                     RenderTarget destination=depth==0?main:targets[depth-1];
                     float[] parentVP=depth==0?vp:depthVP[depth-1];
-                    destination.bindWrite(true);
+                    if(depth!=0)destination.bindWrite(true);
                     COMPOSITE.drawMergedBatch(target.getColorTextureId(),main.width,main.height,
                             parentVP,viewer[0],viewer[1],viewer[2],surfaces,settings);
-                    main.bindWrite(true);
+                    if(depth!=0)main.bindWrite(true);
                     if(depth==0)completedPasses++;else nestedPasses++;
                     continue;
                 }
@@ -113,7 +113,7 @@ public final class MirrorRenderer {
                 boolean shaders=ShaderReflection.enabled();
                 Matrix4f projection=shaders?matrix(proj):matrix(MirrorMatrices.oblique(proj,array(reflectedView),surface.nx,surface.ny,surface.nz,
                     surface.cx-reflected[0],surface.cy-reflected[1],surface.cz-reflected[2],false));
-                depthVP[depth]=MirrorMatrices.multiply(array(projection),pass.view);
+                if(pass.hasChildren())depthVP[depth]=MirrorMatrices.multiply(array(projection),pass.view);
                 Camera virtual=new Camera();virtual.setup(mc.level,mc.getCameraEntity(),true,false,partial);
                 CameraAccessor accessor=(CameraAccessor)(Object)virtual;accessor.simplymirrors$position(reflectedEye);
                 accessor.simplymirrors$rotation(pass.yaw,pass.pitch);
